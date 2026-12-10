@@ -4,7 +4,7 @@ Eine eigenständige, datensparsame PHP-Webapp für die Anmeldung zu einem DJ-Wor
 
 ## Funktionen
 
-- Ein konfigurierbarer Workshop mit Claim, Datum, verlinkbarem Ort, Startzeit, Slotanzahl, einheitlicher Slotdauer und Pause.
+- Ein konfigurierbarer Workshop mit Claim, Datum, verlinkbarem Ortsnamen, Kartenlink und Startzeit, Slotanzahl, einheitlicher Slotdauer und Pause.
 - Sofortige Reservierung ohne Warteliste; pro DJ-Name ist jeweils eine aktive Buchung möglich.
 - Buchung mit DJ-Name und optionaler E-Mail-Adresse. Die E-Mail wird nur für den einmaligen Versand verarbeitet und nicht in der App-Datenbank gespeichert.
 - Ohne E-Mail wird ein zufälliger Verwaltungscode einmal angezeigt. Mit E-Mail wird ein persönlicher Verwaltungslink versendet.
@@ -44,7 +44,7 @@ Der Admin meldet sich mit einem separaten Passwort an. Änderungen an einem Zeit
 - Buchungsdaten enthalten DJ-Name, Slot, Erstellungszeitpunkt und einen SHA-256-Hash des Verwaltungstokens. E-Mail-Adressen werden nicht in Tabellen gespeichert.
 - Buchungen werden sieben Tage nach Ende des letzten Slots gelöscht. Die Admin-Zugriffsstatistik enthält nur Tageszähler und wird nach 30 Tagen gelöscht.
 - Für die Begrenzung fehlgeschlagener Admin-Anmeldungen wird eine HMAC-Kennung der IP-Adresse verwendet; sie läuft nach 24 Stunden ab. Rohe IP-Adressen speichert die App nicht in der Datenbank.
-- Die App lädt keine Analytics, externen Schriften oder automatisch eingebetteten Drittanbieter-Inhalte. Der MinMon-Link und der optionale Link zum Veranstaltungsort öffnen externe Seiten erst nach einem Klick.
+- Die App lädt keine Analytics, externen Schriften oder automatisch eingebetteten Drittanbieter-Inhalte. Der MinMon-Link, die optionale Ortswebseite am Locationnamen und der separate Kartenlink öffnen externe Seiten erst nach einem Klick.
 - Magic Links und Verwaltungscodes sind Zugangsdaten zur Buchung. Teile sie nicht weiter. Der Admin kann einen Zugang nach Prüfung neu ausstellen.
 - Ergänze im Setup die verantwortliche Stelle und einen Datenschutzkontakt. Prüfe die Angaben und den Datenschutzhinweis passend zum eigenen Betrieb.
 
