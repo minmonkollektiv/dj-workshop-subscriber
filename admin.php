@@ -134,7 +134,7 @@ if(!$flashNotice)$flashNotice=takeFlash();
 <div class="field full"><label>Claim auf der Startseite</label><input name="claim" maxlength="120" value="<?=h($event['claim'])?>" required><span class="hint">Dieser Text erscheint als Hauptüberschrift auf der öffentlichen Anmeldeseite.</span></div>
 <div class="field full"><label>Kurzbeschreibung</label><textarea name="description" rows="3" maxlength="1000"><?=h($event['description'])?></textarea></div>
 <div class="field"><label>Ort</label><input name="venue" maxlength="160" value="<?=h($event['venue'])?>"></div>
-<div class="field"><label>Kartenlink (optional)</label><input type="url" name="venue_url" value="<?=h($event['venue_url'])?>"></div>
+<div class="field"><label>Link zum Ort (optional)</label><input type="url" name="venue_url" value="<?=h($event['venue_url'])?>"></div>
 <div class="field"><label>Datum</label><input type="date" name="workshop_date" value="<?=h($event['workshop_date'])?>" required></div>
 <div class="field"><label>Startzeit</label><input type="time" name="start_time" value="<?=h(substr($event['start_time'],0,5))?>" required></div>
 <div class="field"><label>Anzahl Slots (max. 100)</label><input type="number" min="1" max="100" name="slot_count" value="<?=h((string)$event['slot_count'])?>" required></div>
