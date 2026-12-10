@@ -28,6 +28,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
                 $pdo->beginTransaction();$pdo->query('SELECT id FROM workshop WHERE id=1 FOR UPDATE')->fetch();$old=workshop();
                 $new=[
                     'title'=>trim((string)($_POST['title']??'')),
+                    'claim'=>trim((string)($_POST['claim']??'')),
                     'description'=>trim((string)($_POST['description']??'')),
                     'venue'=>trim((string)($_POST['venue']??'')),
                     'venue_url'=>trim((string)($_POST['venue_url']??'')),
@@ -37,14 +38,14 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
                     'duration_minutes'=>(int)($_POST['duration_minutes']??0),
                     'break_minutes'=>(int)($_POST['break_minutes']??0),
                 ];
-                if($new['title']===''||strlen($new['title'])>120||strlen($new['description'])>1000||strlen($new['venue'])>160||!validHttpUrl($new['venue_url'])||!validSchedule($new['workshop_date'],$new['start_time'],$new['slot_count'],$new['duration_minutes'],$new['break_minutes']))throw new RuntimeException('Bitte prüfe Workshop-Titel, Ort und Slot-Einstellungen.');
+                if($new['title']===''||strlen($new['title'])>120||$new['claim']===''||strlen($new['claim'])>120||strlen($new['description'])>1000||strlen($new['venue'])>160||!validHttpUrl($new['venue_url'])||!validSchedule($new['workshop_date'],$new['start_time'],$new['slot_count'],$new['duration_minutes'],$new['break_minutes']))throw new RuntimeException('Bitte prüfe Workshop-Titel, Ort und Slot-Einstellungen.');
                 $proposal=$old;foreach($new as $k=>$v)$proposal[$k]=$v;
                 $newSlots=slotStarts($proposal);
                 $booked=$pdo->query('SELECT id,slot_start FROM bookings ORDER BY slot_start')->fetchAll();
                 $invalid=array_values(array_filter($booked,fn($b)=>!in_array($b['slot_start'],$newSlots,true)));
                 if($invalid){$_SESSION['schedule_plan']=$new;$pdo->commit();flash('warn','Der vorgeschlagene Zeitplan betrifft '.count($invalid).' Buchung(en). Weise sie im Pruefschritt einem neuen Slot zu oder sage sie dort ab.');redirectTo('admin.php#schedule-review');}
-                $s=$pdo->prepare('UPDATE workshop SET title=?,description=?,venue=?,venue_url=?,workshop_date=?,start_time=?,slot_count=?,duration_minutes=?,break_minutes=?,updated_at=NOW() WHERE id=1');
-                $s->execute([$new['title'],$new['description'],$new['venue'],$new['venue_url'],$new['workshop_date'],$new['start_time'],$new['slot_count'],$new['duration_minutes'],$new['break_minutes']]);$pdo->commit();
+                $s=$pdo->prepare('UPDATE workshop SET title=?,claim=?,description=?,venue=?,venue_url=?,workshop_date=?,start_time=?,slot_count=?,duration_minutes=?,break_minutes=?,updated_at=NOW() WHERE id=1');
+                $s->execute([$new['title'],$new['claim'],$new['description'],$new['venue'],$new['venue_url'],$new['workshop_date'],$new['start_time'],$new['slot_count'],$new['duration_minutes'],$new['break_minutes']]);$pdo->commit();
                 unset($_SESSION['schedule_plan']);flash('ok','Workshop-Einstellungen gespeichert.');redirectTo('admin.php#workshop');
             }
             if($action==='cancel_schedule_plan'){unset($_SESSION['schedule_plan']);flash('ok','Zeitplanvorschlag verworfen.');redirectTo('admin.php#workshop');}
@@ -59,8 +60,8 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
                 }
                 $pdo->exec('DELETE FROM bookings');$insert=$pdo->prepare('INSERT INTO bookings(id,workshop_id,dj_name,dj_name_norm,slot_start,manage_hash,created_at) VALUES(?,?,?,?,?,?,?)');
                 foreach($kept as $row)$insert->execute([$row['id'],$row['workshop_id'],$row['dj_name'],$row['dj_name_norm'],$row['slot_start'],$row['manage_hash'],$row['created_at']]);
-                $s=$pdo->prepare('UPDATE workshop SET title=?,description=?,venue=?,venue_url=?,workshop_date=?,start_time=?,slot_count=?,duration_minutes=?,break_minutes=?,updated_at=NOW() WHERE id=1');
-                $s->execute([$new['title'],$new['description'],$new['venue'],$new['venue_url'],$new['workshop_date'],$new['start_time'],$new['slot_count'],$new['duration_minutes'],$new['break_minutes']]);$pdo->commit();unset($_SESSION['schedule_plan']);
+                $s=$pdo->prepare('UPDATE workshop SET title=?,claim=?,description=?,venue=?,venue_url=?,workshop_date=?,start_time=?,slot_count=?,duration_minutes=?,break_minutes=?,updated_at=NOW() WHERE id=1');
+                $s->execute([$new['title'],$new['claim']??$old['claim'],$new['description'],$new['venue'],$new['venue_url'],$new['workshop_date'],$new['start_time'],$new['slot_count'],$new['duration_minutes'],$new['break_minutes']]);$pdo->commit();unset($_SESSION['schedule_plan']);
                 flash('ok','Zeitplan gespeichert; '.count($kept).' Buchung(en) behalten, '.$cancelled.' abgesagt.');redirectTo('admin.php#bookings');
             }
             if($action==='update_booking'){
@@ -130,6 +131,7 @@ if(!$flashNotice)$flashNotice=takeFlash();
 <section class="panel" id="workshop"><div class="section-head"><div><p class="eyebrow">WORKSHOP KONFIGURATION</p><h2>Termineinstellungen</h2></div><span class="step"><?=count($bookings)?> BUCHUNGEN</span></div>
 <form method="post" class="form-grid"><input type="hidden" name="action" value="save_workshop"><?=csrfField()?>
 <div class="field full"><label>Titel</label><input name="title" maxlength="120" value="<?=h($event['title'])?>" required></div>
+<div class="field full"><label>Claim auf der Startseite</label><input name="claim" maxlength="120" value="<?=h($event['claim'])?>" required><span class="hint">Dieser Text erscheint als Hauptüberschrift auf der öffentlichen Anmeldeseite.</span></div>
 <div class="field full"><label>Kurzbeschreibung</label><textarea name="description" rows="3" maxlength="1000"><?=h($event['description'])?></textarea></div>
 <div class="field"><label>Ort</label><input name="venue" maxlength="160" value="<?=h($event['venue'])?>"></div>
 <div class="field"><label>Kartenlink (optional)</label><input type="url" name="venue_url" value="<?=h($event['venue_url'])?>"></div>

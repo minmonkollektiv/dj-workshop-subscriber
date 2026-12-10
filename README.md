@@ -4,7 +4,7 @@ Eine eigenständige, datensparsame PHP-Webapp für die Anmeldung zu einem DJ-Wor
 
 ## Funktionen
 
-- Ein konfigurierbarer Workshop mit Datum, Ort, Startzeit, Slotanzahl, einheitlicher Slotdauer und Pause.
+- Ein konfigurierbarer Workshop mit Claim, Datum, Ort, Startzeit, Slotanzahl, einheitlicher Slotdauer und Pause.
 - Sofortige Reservierung ohne Warteliste; pro DJ-Name ist jeweils eine aktive Buchung möglich.
 - Buchung mit DJ-Name und optionaler E-Mail-Adresse. Die E-Mail wird nur für den einmaligen Versand verarbeitet und nicht in der App-Datenbank gespeichert.
 - Ohne E-Mail wird ein zufälliger Verwaltungscode einmal angezeigt. Mit E-Mail wird ein persönlicher Verwaltungslink versendet.
