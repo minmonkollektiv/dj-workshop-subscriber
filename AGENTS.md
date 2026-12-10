@@ -26,6 +26,6 @@
 ## Changes and verification
 
 - Add or update regression tests for changed behavior. Run `php tests/lib_test.php` and `node tests/manage-link.test.mjs`; lint PHP with the command in `README.md` when PHP is available.
-- Keep `.github/workflows/ci.yml` compatible with PHP 8.2+ and Node.js 22. The workflow currently runs on pushes and pull requests targeting `v1`.
+- Keep `.github/workflows/ci.yml` compatible with PHP 8.2+ and Node.js 22. The workflow runs on pushes to `v1` and pull requests targeting `main` or `v1`.
 - Review the full affected flow, not only the edited file: setup, booking, email link/code access, admin changes, and retention can share validation and session behavior.
 - Do not weaken `.htaccess` protections or the Content Security Policy without a concrete requirement.

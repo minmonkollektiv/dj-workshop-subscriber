@@ -58,7 +58,7 @@ node tests/manage-link.test.mjs
 find . -name '*.php' -not -path './vendor/*' -print0 | xargs -0 -n1 php -l -q
 ```
 
-GitHub Actions führt PHP-Syntaxprüfung und PHP-Tests mit PHP 8.2, 8.3 und 8.4 sowie JavaScript-Syntaxprüfung und Magic-Link-Tests mit Node.js 22 aus. Der Workflow läuft bei Pushes und Pull Requests gegen `v1`.
+GitHub Actions führt PHP-Syntaxprüfung und PHP-Tests mit PHP 8.2, 8.3 und 8.4 sowie JavaScript-Syntaxprüfung und Magic-Link-Tests mit Node.js 22 aus. Der Workflow läuft bei Pushes nach `v1` und bei Pull Requests gegen `main` oder `v1`.
 
 ## Projektstruktur
 
