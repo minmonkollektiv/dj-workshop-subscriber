@@ -59,3 +59,5 @@ body{background:var(--bg);font-family:var(--sans)}
 .manage-hero{max-width:680px;padding:70px 0 34px}.manage-hero h1{font:700 clamp(46px,7vw,76px)/.98 var(--sans);letter-spacing:-.045em;margin:0 0 18px}.manage-hero h1 em{font-style:normal}.manage-hero>p:last-child{max-width:550px;font-size:15px;line-height:1.7;color:#e2dfd9}.manage-panel{max-width:860px}.manage-panel .inline-form{grid-template-columns:1fr 1.4fr auto}.manage-panel .field input{font-family:var(--mono)}
 
 @media(max-width:600px){.manage-panel .inline-form{grid-template-columns:1fr}}
+
+.topbar form{margin:0}.topbar .logout-button{background:#222;color:#fff;border:1px solid #222;border-radius:0;padding:9px 13px;font-size:10px}.topbar .logout-button:hover{background:#444;color:#fff}

@@ -26,6 +26,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         $description=trim((string)($_POST['description']??''));
         $venue=trim((string)($_POST['venue']??''));
         $venueUrl=trim((string)($_POST['venue_url']??''));
+        $venueSiteUrl=trim((string)($_POST['venue_site_url']??''));
         $date=trim((string)($_POST['workshop_date']??''));
         $start=trim((string)($_POST['start_time']??''));
         $count=(int)($_POST['slot_count']??0);
@@ -44,18 +45,18 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         if($host===''||!preg_match('/^[A-Za-z0-9._:-]{1,253}$/',$host)||$dbname===''||!preg_match('/^[A-Za-z0-9_]{1,64}$/',$dbname)||$dbuser===''||!preg_match('/^[A-Za-z0-9_]{1,64}$/',$dbuser)||$adminPass===''||!validHttpUrl($base)||strtolower((string)parse_url($base,PHP_URL_SCHEME))!=='https'||parse_url($base,PHP_URL_QUERY)!==null||parse_url($base,PHP_URL_FRAGMENT)!==null)$error='Bitte Datenbank, Admin-Passwort und eine gültige HTTPS-Basisadresse angeben.';
         elseif(strlen($adminPass)<12)$error='Das Admin-Passwort muss mindestens 12 Zeichen haben.';
         elseif($title===''||strlen($title)>120||$count<1||$count>100||$duration<10||$duration>180||$break<0||$break>60||!validSchedule($date,$start,$count,$duration,$break))$error='Bitte prüfe Titel, Datum und Slot-Einstellungen.';
-        elseif($venueUrl!==''&&!validHttpUrl($venueUrl))$error='Der Kartenlink muss eine vollstaendige HTTP(S)-Adresse sein.';
+        elseif(($venueUrl!==''&&!validHttpUrl($venueUrl))||($venueSiteUrl!==''&&!validHttpUrl($venueSiteUrl)))$error='Kartenlink und Ortswebseite muessen gültige HTTP(S)-Adressen sein.';
         elseif(!in_array($method,['smtp','mail'],true)||!filter_var($from,FILTER_VALIDATE_EMAIL))$error='Bitte Versandart und Absender-E-Mail prüfen.';
         elseif($method==='smtp'&&(!validSmtpHost($smtpHost)||$smtpPort<1||$smtpPort>65535||!in_array($smtpSecurity,['tls','ssl'],true)))$error='Bitte SMTP-Server, Port und Verschlüsselung prüfen.';
         else{
             try{
                 $pdo=new PDO('mysql:host='.$host.';dbname='.$dbname.';charset=utf8mb4',$dbuser,$dbpass,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_TIMEOUT=>5]);
-                $pdo->exec("CREATE TABLE IF NOT EXISTS workshop(id TINYINT UNSIGNED PRIMARY KEY,title VARCHAR(120) NOT NULL,description VARCHAR(1000) NOT NULL DEFAULT '',venue VARCHAR(160) NOT NULL DEFAULT '',venue_url VARCHAR(500) NOT NULL DEFAULT '',workshop_date DATE NOT NULL,start_time TIME NOT NULL,slot_count SMALLINT UNSIGNED NOT NULL,duration_minutes SMALLINT UNSIGNED NOT NULL,break_minutes SMALLINT UNSIGNED NOT NULL DEFAULT 0,updated_at DATETIME NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+                $pdo->exec("CREATE TABLE IF NOT EXISTS workshop(id TINYINT UNSIGNED PRIMARY KEY,title VARCHAR(120) NOT NULL,claim VARCHAR(120) NOT NULL DEFAULT 'Just Vinyl.',description VARCHAR(1000) NOT NULL DEFAULT '',venue VARCHAR(160) NOT NULL DEFAULT '',venue_url VARCHAR(500) NOT NULL DEFAULT '',venue_site_url VARCHAR(500) NOT NULL DEFAULT '',workshop_date DATE NOT NULL,start_time TIME NOT NULL,slot_count SMALLINT UNSIGNED NOT NULL,duration_minutes SMALLINT UNSIGNED NOT NULL,break_minutes SMALLINT UNSIGNED NOT NULL DEFAULT 0,updated_at DATETIME NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
                 $pdo->exec("CREATE TABLE IF NOT EXISTS bookings(id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,workshop_id TINYINT UNSIGNED NOT NULL DEFAULT 1,dj_name VARCHAR(48) NOT NULL,dj_name_norm VARCHAR(96) NOT NULL,slot_start DATETIME NOT NULL,manage_hash CHAR(64) NOT NULL,created_at DATETIME NOT NULL,UNIQUE KEY uq_booking_slot(workshop_id,slot_start),UNIQUE KEY uq_booking_name(workshop_id,dj_name_norm),UNIQUE KEY uq_manage_hash(manage_hash),CONSTRAINT fk_booking_workshop FOREIGN KEY(workshop_id) REFERENCES workshop(id) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
                 $pdo->exec("CREATE TABLE IF NOT EXISTS admin_access_stats(access_day DATE PRIMARY KEY,success_count INT UNSIGNED NOT NULL DEFAULT 0,failure_count INT UNSIGNED NOT NULL DEFAULT 0) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
                 $pdo->exec("CREATE TABLE IF NOT EXISTS admin_rate_limits(ip_hash CHAR(64) NOT NULL,attempted_at DATETIME NOT NULL,KEY ix_rate_ip_time(ip_hash,attempted_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-                $stmt=$pdo->prepare('INSERT INTO workshop(id,title,description,venue,venue_url,workshop_date,start_time,slot_count,duration_minutes,break_minutes,updated_at) VALUES(1,?,?,?,?,?,?,?,?,?,NOW()) ON DUPLICATE KEY UPDATE title=VALUES(title),description=VALUES(description),venue=VALUES(venue),venue_url=VALUES(venue_url),workshop_date=VALUES(workshop_date),start_time=VALUES(start_time),slot_count=VALUES(slot_count),duration_minutes=VALUES(duration_minutes),break_minutes=VALUES(break_minutes),updated_at=NOW()');
-                $stmt->execute([$title,$description,$venue,$venueUrl,$date,$start.':00',$count,$duration,$break]);
+                $stmt=$pdo->prepare('INSERT INTO workshop(id,title,description,venue,venue_url,venue_site_url,workshop_date,start_time,slot_count,duration_minutes,break_minutes,updated_at) VALUES(1,?,?,?,?,?,?,?,?,?,?,NOW()) ON DUPLICATE KEY UPDATE title=VALUES(title),description=VALUES(description),venue=VALUES(venue),venue_url=VALUES(venue_url),venue_site_url=VALUES(venue_site_url),workshop_date=VALUES(workshop_date),start_time=VALUES(start_time),slot_count=VALUES(slot_count),duration_minutes=VALUES(duration_minutes),break_minutes=VALUES(break_minutes),updated_at=NOW()');
+                $stmt->execute([$title,$description,$venue,$venueUrl,$venueSiteUrl,$date,$start.':00',$count,$duration,$break]);
                 $config=[
                     'db_host'=>$host,'db_name'=>$dbname,'db_user'=>$dbuser,'db_pass'=>$dbpass,
                     'admin_hash'=>password_hash($adminPass,PASSWORD_DEFAULT),
@@ -95,6 +96,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
 <div class="field"><label>Titel</label><input name="title" maxlength="120" value="<?=esc((string)($_POST['title']??'Deckzeit DJ Workshop'))?>" required></div>
 <div class="field"><label>Ort</label><input name="venue" maxlength="160" value="<?=esc((string)($_POST['venue']??''))?>"></div>
 <div class="field"><label>Kartenlink (optional)</label><input type="url" name="venue_url" value="<?=esc((string)($_POST['venue_url']??''))?>"></div>
+<div class="field"><label>Webseite des Ortes (optional)</label><input type="url" name="venue_site_url" value="<?=esc((string)($_POST['venue_site_url']??''))?>"></div>
 <div class="field"><label>Datum</label><input type="date" name="workshop_date" value="<?=esc((string)($_POST['workshop_date']??date('Y-m-d',strtotime('+30 days'))))?>" required></div>
 <div class="field"><label>Erster Slot</label><input type="time" name="start_time" value="<?=esc((string)($_POST['start_time']??'11:00'))?>" required></div>
 <div class="field"><label>Anzahl Slots (max. 100)</label><input type="number" min="1" max="100" name="slot_count" value="<?=esc((string)($_POST['slot_count']??8))?>" required></div>

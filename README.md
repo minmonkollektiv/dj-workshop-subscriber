@@ -1,47 +1,77 @@
 # DJ Workshop Subscriber
 
-Eigenständige, datensparsame PHP-Anmeldung für einen einzelnen DJ-Workshop. Zielplattform: PHP 8.2+ und MariaDB auf ALL-INKL Privat+.
-
-## Installation
-
-1. Lade den Inhalt dieses Repos in ein eigenes Verzeichnis oder eine Subdomain hoch.
-2. Wähle im KAS PHP 8.2 oder neuer und stelle sicher, dass pdo_mysql, OpenSSL und mbstring verfügbar sind.
-3. Lege eine MariaDB-Datenbank und einen Mail-Absender an.
-4. Öffne setup.php über HTTPS und richte Datenbank, Workshop, Admin-Konto und Mailversand ein. Die öffentliche HTTPS-Adresse ist die Basis für Magic Links und den Cronjob.
-5. Der Setup-Assistent sperrt sich nach erfolgreicher Installation. config.php wird durch .htaccess geschützt; setze die Schreibrechte nach der Einrichtung auf das notwendige Minimum.
-6. Richte im KAS einen täglichen Cronjob auf die im Adminbereich angezeigte Purge-URL ein.
-7. Ergänze verantwortliche Stelle und Datenschutzkontakt und prüfe den Datenschutzhinweis, bevor du die Seite öffentlich teilst.
+Eine eigenständige, datensparsame PHP-Webapp für die Anmeldung zu einem DJ-Workshop. Sie ist für PHP 8.2 oder neuer, MariaDB und den Betrieb auf ALL-INKL Privat+ ausgelegt.
 
 ## Funktionen
 
-- Ein Workshop mit Titel, Beschreibung, Ort, Datum, Startzeit, Slotanzahl, Dauer und Pause zwischen den Slots.
-- Direkte Buchung, ein aktiver Platz pro DJ-Name, keine Warteliste.
-- Teilnehmende ändern oder stornieren bis zum Beginn ihres Slots. Der Admin kann Buchungen bearbeiten oder absagen.
-- E-Mail-Adresse optional: Die App verarbeitet sie nur beim Versand und speichert sie nicht. Ohne E-Mail wird ein zufälliger Verwaltungscode einmal angezeigt; mit E-Mail kommt ein Magic Link.
-- SMTP ist vorausgewählt; PHP mail() ist ebenfalls verfügbar. Eine Testmail kann im Adminbereich versendet werden.
-- Admin-Änderungen an einem gebuchten Zeitplan öffnen einen Zuordnungsschritt, damit bestehende Buchungen verschoben oder abgesagt werden, bevor der neue Plan gilt.
+- Ein konfigurierbarer Workshop mit Claim, Datum, verlinkbarem Ortsnamen, Kartenlink und Startzeit, Slotanzahl, einheitlicher Slotdauer und Pause.
+- Sofortige Reservierung ohne Warteliste; pro DJ-Name ist jeweils eine aktive Buchung möglich.
+- Buchung mit DJ-Name und optionaler E-Mail-Adresse. Die E-Mail wird nur für den einmaligen Versand verarbeitet und nicht in der App-Datenbank gespeichert.
+- Ohne E-Mail wird ein zufälliger Verwaltungscode einmal angezeigt. Mit E-Mail wird ein persönlicher Verwaltungslink versendet.
+- Eigene Verwaltungsansicht zum Ändern des Slots oder Absagen. Änderungen sind bis zum Beginn des gebuchten Slots möglich.
+- Adminbereich zum Ändern des Workshopplans, Bearbeiten und Absagen einzelner Buchungen, Mailversand-Test und Zurücksetzen der Buchungen.
+- SMTP oder PHP `mail()` für Bestätigungen.
+- Buchungen werden sieben Tage nach Ende des letzten Slots gelöscht. Der Admin kann Buchungen zusätzlich sofort zurücksetzen.
 
-## Datenschutz und Betrieb
+## Voraussetzungen
 
-- Buchungen werden in MariaDB gespeichert; E-Mail-Adressen werden nicht in Tabellen geschrieben.
-- ALL-INKL und das Empfängerpostfach verarbeiten die Adresse für den E-Mail-Versand. Transportmetadaten können beim Mailanbieter anfallen.
-- Verwaltungstokens werden nur als SHA-256-Hash gespeichert. Der Magic Link liegt im URL-Fragment (#manage=...), damit der Token nicht in HTTP-Zugriffsprotokollen landet.
-- Buchungen werden sieben Tage nach Ende des Workshops gelöscht. Der Admin kann Buchungen sofort zurücksetzen; Workshop-Einstellungen bleiben erhalten.
-- Admin-Login-Statistik wird 30 Tage gehalten. Für die Anmeldebegrenzung wird eine HMAC-IP-Kennung mit 24-Stunden-Ablauf gespeichert und durch den täglichen Cronjob bereinigt. Die App speichert keine rohen IP-Adressen.
-- Es gibt keine Analytics, externen Schriftarten oder automatisch geladenen Drittanbieter-Inhalte.
+- PHP 8.2 oder neuer
+- MariaDB
+- PHP-Erweiterungen `pdo_mysql`, OpenSSL und `mbstring`
+- HTTPS und Apache-`.htaccess`-Unterstützung
+- Ein Mail-Absender; für SMTP die Zugangsdaten des Mailservers
 
-## Sicherheitshinweise
+## Installation auf ALL-INKL
 
-- Verwende HTTPS für Anmeldung und Adminbereich.
-- Teile Magic Links und Verwaltungscodes nicht weiter; sie geben Zugriff auf eine Buchung. Bei verlorenem Zugang kann der Admin nach persönlicher Prüfung einen neuen Code ausgeben.
-- Die Zugangsdaten für MariaDB und SMTP liegen in der geschützten config.php, nicht im Repository.
-- mail() kann je nach Absender- und Providerkonfiguration unterschiedlich zugestellt werden. Sende nach jeder Änderung der Versandkonfiguration eine Testmail.
-- Die Cronjob-URL enthält ein geheimes Bearer-Token. Kopiere sie nicht in öffentliche Tickets oder Dokumente.
+1. Lade den Inhalt des Repos in ein eigenes Verzeichnis oder auf eine Subdomain.
+2. Wähle im KAS PHP 8.2 oder neuer und richte eine MariaDB-Datenbank sowie einen Mail-Absender ein.
+3. Öffne `setup.php` über HTTPS. Trage die Datenbankverbindung, öffentliche HTTPS-Adresse, Workshopdaten, Admin-Passwort, Versandart und Datenschutz-Kontakt ein.
+4. Prüfe den Mailversand im Adminbereich. Bei SMTP auf ALL-INKL ist der Host üblicherweise `KAS-Login.kasserver.com`; richte Host, Port und Verschlüsselung passend zum Mailkonto ein. Alternativ kann `mail()` gewählt werden.
+5. Setze nach erfolgreicher Installation die Schreibrechte für `config.php` auf das notwendige Minimum. Die Datei enthält Datenbank- und Mailzugangsdaten und ist durch `.htaccess` gegen direkten Webzugriff geschützt.
+6. Richte im KAS einen täglichen Cronjob mit der im Adminbereich angezeigten geheimen Purge-URL ein.
+7. Ergänze und prüfe den Datenschutzhinweis, bevor du die Anmeldeseite teilst.
 
-## Entwicklung und Tests
+Der Setup-Assistent sperrt sich nach der Einrichtung. Workshop-Titel, Ort, Datum und Zeitplan lassen sich anschließend im Adminbereich ändern.
 
-- PHP-Regressionstests: `php tests/lib_test.php`
-- Magic-Link-Tests: `node tests/manage-link.test.mjs`
-- PHP-Syntax prüfen: `find . -name '*.php' -not -path './vendor/*' -print0 | xargs -0 -n1 php -l -q`
+## Buchung und Verwaltung
 
-GitHub Actions führt diese Prüfungen auf PHP 8.2, 8.3 und 8.4 sowie Node.js 22 bei Pushes und Pull Requests gegen `v1` aus.
+Teilnehmende wählen einen freien Slot und geben einen DJ-Namen an. Die E-Mail-Adresse ist optional. Wird sie angegeben, sendet die App den Verwaltungslink, speichert die Adresse aber nicht in MariaDB. Der Link enthält das Zugriffstoken im URL-Fragment; beim Öffnen tauscht die App es per POST gegen eine Sitzung ein. Ohne E-Mail muss der angezeigte Verwaltungscode sicher aufbewahrt werden.
+
+Der Admin meldet sich mit einem separaten Passwort an. Änderungen an einem Zeitplan zeigen vor dem Speichern, welche Buchungen betroffen sind, und lassen diese zuordnen oder absagen. Manuelles Zurücksetzen der Buchungen verlangt eine zusätzliche Bestätigung. Workshop-Einstellungen bleiben dabei erhalten.
+
+## Datenschutz und Sicherheit
+
+- Buchungsdaten enthalten DJ-Name, Slot, Erstellungszeitpunkt und einen SHA-256-Hash des Verwaltungstokens. E-Mail-Adressen werden nicht in Tabellen gespeichert.
+- Buchungen werden sieben Tage nach Ende des letzten Slots gelöscht. Die Admin-Zugriffsstatistik enthält nur Tageszähler und wird nach 30 Tagen gelöscht.
+- Für die Begrenzung fehlgeschlagener Admin-Anmeldungen wird eine HMAC-Kennung der IP-Adresse verwendet; sie läuft nach 24 Stunden ab. Rohe IP-Adressen speichert die App nicht in der Datenbank.
+- Die App lädt keine Analytics, externen Schriften oder automatisch eingebetteten Drittanbieter-Inhalte. Der MinMon-Link, die optionale Ortswebseite am Locationnamen und der separate Kartenlink öffnen externe Seiten erst nach einem Klick.
+- Magic Links und Verwaltungscodes sind Zugangsdaten zur Buchung. Teile sie nicht weiter. Der Admin kann einen Zugang nach Prüfung neu ausstellen.
+- Ergänze im Setup die verantwortliche Stelle und einen Datenschutzkontakt. Prüfe die Angaben und den Datenschutzhinweis passend zum eigenen Betrieb.
+
+## Tests und CI
+
+Lokal ausführen:
+
+```sh
+php tests/lib_test.php
+node tests/manage-link.test.mjs
+find . -name '*.php' -not -path './vendor/*' -print0 | xargs -0 -n1 php -l -q
+```
+
+GitHub Actions führt PHP-Syntaxprüfung und PHP-Tests mit PHP 8.2, 8.3 und 8.4 sowie JavaScript-Syntaxprüfung und Magic-Link-Tests mit Node.js 22 aus. Der Workflow läuft bei Pushes nach `v1` und bei Pull Requests gegen `main` oder `v1`.
+
+## Projektstruktur
+
+- `setup.php` – Erstinstallation und Datenbankeinrichtung
+- `index.php` – öffentliche Anmeldung und Buchungsaktionen
+- `manage.php` – dedizierte Verwaltungsansicht für Magic Link und Verwaltungscode
+- `admin.php` – Admin-Anmeldung und Workshopverwaltung
+- `lib.php`, `validation.php` – Datenbank, Sitzungen, Sicherheitshelfer und gemeinsame Validierung
+- `cron.php` – tägliche Bereinigung
+- `privacy.php` – öffentlicher Datenschutzhinweis
+- `assets/` – Gestaltung, Bestätigungsdialoge und Magic-Link-Verarbeitung
+- `.github/workflows/ci.yml` – Tests und Syntaxprüfung
+
+## Lizenz
+
+Copyright (C) 2026 MinMon Kollektiv. Dieses Projekt steht unter der GNU Affero General Public License, Version 3 oder einer späteren Version (`AGPL-3.0-or-later`). Der vollständige Lizenztext liegt in [`LICENSE`](LICENSE).
