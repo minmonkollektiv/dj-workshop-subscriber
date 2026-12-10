@@ -1,0 +1,121 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__.'/validation.php';
+if(PHP_VERSION_ID<80200){http_response_code(500);exit('PHP 8.2 oder neuer wird benoetigt.');}
+header('Cache-Control: no-store, private');
+if (is_file(__DIR__.'/config.php')) { header('Location: admin.php'); exit; }
+session_name('djws_install');
+session_set_cookie_params(['lifetime'=>0,'path'=>'/','secure'=>(!empty($_SERVER['HTTPS'])&&$_SERVER['HTTPS']!=='off'),'httponly'=>true,'samesite'=>'Strict']);
+session_start();
+if (empty($_SESSION['csrf'])) $_SESSION['csrf']=bin2hex(random_bytes(32));
+$error='';
+$done=false;
+$cronUrl='';
+function esc(string $v):string{return htmlspecialchars($v,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');}
+if($_SERVER['REQUEST_METHOD']==='POST'){
+    if(!hash_equals((string)$_SESSION['csrf'],(string)($_POST['csrf']??''))){$error='Sitzung abgelaufen. Bitte lade die Seite neu.';}
+    elseif(!function_exists('random_bytes')||!extension_loaded('pdo_mysql')||!extension_loaded('openssl')||!extension_loaded('mbstring')){$error='Auf dem Hosting fehlen pdo_mysql, OpenSSL oder mbstring.';}
+    else{
+        $host=trim((string)($_POST['db_host']??''));
+        $dbname=trim((string)($_POST['db_name']??''));
+        $dbuser=trim((string)($_POST['db_user']??''));
+        $dbpass=(string)($_POST['db_pass']??'');
+        $adminPass=(string)($_POST['admin_pass']??'');
+        $base=trim((string)($_POST['base_url']??''));
+        $title=trim((string)($_POST['title']??''));
+        $description=trim((string)($_POST['description']??''));
+        $venue=trim((string)($_POST['venue']??''));
+        $venueUrl=trim((string)($_POST['venue_url']??''));
+        $date=trim((string)($_POST['workshop_date']??''));
+        $start=trim((string)($_POST['start_time']??''));
+        $count=(int)($_POST['slot_count']??0);
+        $duration=(int)($_POST['duration']??0);
+        $break=(int)($_POST['break_minutes']??0);
+        $from=trim((string)($_POST['from_email']??''));
+        $fromName=trim((string)($_POST['from_name']??''));
+        $method=(string)($_POST['mail_method']??'smtp');
+        $privacyName=trim((string)($_POST['privacy_name']??''));
+        $privacyContact=trim((string)($_POST['privacy_contact']??''));
+        $smtpHost=trim((string)($_POST['smtp_host']??''));
+        $smtpPort=(int)($_POST['smtp_port']??587);
+        $smtpSecurity=(string)($_POST['smtp_security']??'tls');
+        $smtpUser=trim((string)($_POST['smtp_user']??''));
+        $smtpPass=(string)($_POST['smtp_pass']??'');
+        if($host===''||!preg_match('/^[A-Za-z0-9._:-]{1,253}$/',$host)||$dbname===''||!preg_match('/^[A-Za-z0-9_]{1,64}$/',$dbname)||$dbuser===''||!preg_match('/^[A-Za-z0-9_]{1,64}$/',$dbuser)||$adminPass===''||!validHttpUrl($base)||strtolower((string)parse_url($base,PHP_URL_SCHEME))!=='https'||parse_url($base,PHP_URL_QUERY)!==null||parse_url($base,PHP_URL_FRAGMENT)!==null)$error='Bitte Datenbank, Admin-Passwort und eine gültige HTTPS-Basisadresse angeben.';
+        elseif(strlen($adminPass)<12)$error='Das Admin-Passwort muss mindestens 12 Zeichen haben.';
+        elseif($title===''||strlen($title)>120||$count<1||$count>100||$duration<10||$duration>180||$break<0||$break>60||!validSchedule($date,$start,$count,$duration,$break))$error='Bitte prüfe Titel, Datum und Slot-Einstellungen.';
+        elseif($venueUrl!==''&&!validHttpUrl($venueUrl))$error='Der Kartenlink muss eine vollstaendige HTTP(S)-Adresse sein.';
+        elseif(!in_array($method,['smtp','mail'],true)||!filter_var($from,FILTER_VALIDATE_EMAIL))$error='Bitte Versandart und Absender-E-Mail prüfen.';
+        elseif($method==='smtp'&&(!validSmtpHost($smtpHost)||$smtpPort<1||$smtpPort>65535||!in_array($smtpSecurity,['tls','ssl'],true)))$error='Bitte SMTP-Server, Port und Verschlüsselung prüfen.';
+        else{
+            try{
+                $pdo=new PDO('mysql:host='.$host.';dbname='.$dbname.';charset=utf8mb4',$dbuser,$dbpass,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_TIMEOUT=>5]);
+                $pdo->exec("CREATE TABLE IF NOT EXISTS workshop(id TINYINT UNSIGNED PRIMARY KEY,title VARCHAR(120) NOT NULL,description VARCHAR(1000) NOT NULL DEFAULT '',venue VARCHAR(160) NOT NULL DEFAULT '',venue_url VARCHAR(500) NOT NULL DEFAULT '',workshop_date DATE NOT NULL,start_time TIME NOT NULL,slot_count SMALLINT UNSIGNED NOT NULL,duration_minutes SMALLINT UNSIGNED NOT NULL,break_minutes SMALLINT UNSIGNED NOT NULL DEFAULT 0,updated_at DATETIME NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+                $pdo->exec("CREATE TABLE IF NOT EXISTS bookings(id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,workshop_id TINYINT UNSIGNED NOT NULL DEFAULT 1,dj_name VARCHAR(48) NOT NULL,dj_name_norm VARCHAR(96) NOT NULL,slot_start DATETIME NOT NULL,manage_hash CHAR(64) NOT NULL,created_at DATETIME NOT NULL,UNIQUE KEY uq_booking_slot(workshop_id,slot_start),UNIQUE KEY uq_booking_name(workshop_id,dj_name_norm),UNIQUE KEY uq_manage_hash(manage_hash),CONSTRAINT fk_booking_workshop FOREIGN KEY(workshop_id) REFERENCES workshop(id) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+                $pdo->exec("CREATE TABLE IF NOT EXISTS admin_access_stats(access_day DATE PRIMARY KEY,success_count INT UNSIGNED NOT NULL DEFAULT 0,failure_count INT UNSIGNED NOT NULL DEFAULT 0) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+                $pdo->exec("CREATE TABLE IF NOT EXISTS admin_rate_limits(ip_hash CHAR(64) NOT NULL,attempted_at DATETIME NOT NULL,KEY ix_rate_ip_time(ip_hash,attempted_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+                $stmt=$pdo->prepare('INSERT INTO workshop(id,title,description,venue,venue_url,workshop_date,start_time,slot_count,duration_minutes,break_minutes,updated_at) VALUES(1,?,?,?,?,?,?,?,?,?,NOW()) ON DUPLICATE KEY UPDATE title=VALUES(title),description=VALUES(description),venue=VALUES(venue),venue_url=VALUES(venue_url),workshop_date=VALUES(workshop_date),start_time=VALUES(start_time),slot_count=VALUES(slot_count),duration_minutes=VALUES(duration_minutes),break_minutes=VALUES(break_minutes),updated_at=NOW()');
+                $stmt->execute([$title,$description,$venue,$venueUrl,$date,$start.':00',$count,$duration,$break]);
+                $config=[
+                    'db_host'=>$host,'db_name'=>$dbname,'db_user'=>$dbuser,'db_pass'=>$dbpass,
+                    'admin_hash'=>password_hash($adminPass,PASSWORD_DEFAULT),
+                    'app_key'=>bin2hex(random_bytes(32)),
+                    'purge_key'=>bin2hex(random_bytes(32)),
+                    'base_url'=>rtrim($base,'/'),'timezone'=>'Europe/Berlin',
+                    'privacy_name'=>$privacyName,'privacy_contact'=>$privacyContact,
+                    'mail'=>['method'=>$method,'from_email'=>$from,'from_name'=>$fromName?:$title,'smtp_host'=>$smtpHost,'smtp_port'=>$smtpPort,'smtp_security'=>$smtpSecurity,'smtp_user'=>$smtpUser,'smtp_pass'=>$smtpPass],
+                ];
+                $php="<?php\nreturn ".var_export($config,true).";\n";
+                $tmp=__DIR__.'/.config-'.bin2hex(random_bytes(8)).'.tmp';
+                if(file_put_contents($tmp,$php,LOCK_EX)===false||!rename($tmp,__DIR__.'/config.php'))throw new RuntimeException('Konfiguration konnte nicht gespeichert werden.');
+                @chmod(__DIR__.'/config.php',0600);
+                $done=true;
+                $cronUrl=rtrim($base,'/').'/cron.php?key='.$config['purge_key'];
+            }catch(Throwable $e){$error='Einrichtung fehlgeschlagen. Prüfe Datenbank, Schreibrechte und Hosting-Erweiterungen.';}
+        }
+    }
+}
+?>
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Setup · Deckzeit</title><link rel="stylesheet" href="assets/app.css"></head><body>
+<main class="wrap setup-wrap">
+<header class="topbar"><a class="brand" href="index.php"><span class="brandmark">D</span><span>DECKZEIT<small>WORKSHOP SERIES</small></span></a><span class="status">ERSTINSTALLATION</span></header>
+<?php if($done): ?>
+<section class="panel"><p class="eyebrow">EINRICHTUNG ABGESCHLOSSEN</p><h1>Die Anmeldung ist startklar.</h1><p>Bewahre diese Cronjob-URL vertraulich auf und richte sie täglich im KAS ein. Sie wird spaeter nicht erneut angezeigt.</p><div class="field"><label>Cronjob-URL</label><textarea rows="3" readonly><?=esc($cronUrl)?></textarea></div><p class="hint">Setze danach die Schreibrechte für config.php herunter. Der Setup-Assistent ist gesperrt.</p><a class="button" href="admin.php">Zum Adminbereich</a></section>
+<?php else: ?>
+<section class="intro"><p class="eyebrow">DJ WORKSHOP SUBSCRIBER · SETUP</p><h1>Einmal einrichten,<br><em>dann auflegen.</em></h1><p>Verbindungsdaten werden auf dem Server in config.php gespeichert. Die Datei ist durch .htaccess gegen direkten Webzugriff geschuetzt.</p></section>
+<?php if($error!==''):?><div class="notice error"><?=esc($error)?></div><?php endif;?>
+<form method="post" class="panel form-panel" autocomplete="off">
+<input type="hidden" name="csrf" value="<?=esc((string)$_SESSION['csrf'])?>">
+<h2>MariaDB</h2><div class="form-grid">
+<div class="field"><label>Host</label><input name="db_host" value="<?=esc((string)($_POST['db_host']??'localhost'))?>" required></div>
+<div class="field"><label>Datenbankname</label><input name="db_name" value="<?=esc((string)($_POST['db_name']??''))?>" required></div>
+<div class="field"><label>Benutzername</label><input name="db_user" value="<?=esc((string)($_POST['db_user']??''))?>" required></div>
+<div class="field"><label>Datenbank-Passwort</label><input type="password" name="db_pass" required></div></div>
+<h2>Workshop</h2><div class="form-grid"><div class="field full"><label>Öffentliche HTTPS-Adresse dieser App</label><input type="url" name="base_url" value="<?=esc((string)($_POST['base_url']??''))?>" placeholder="https://example.org/dj-workshop" required><span class="hint">Ohne abschliessenden Schraegstrich; wird für Magic Links und Cronjob verwendet.</span></div>
+<div class="field"><label>Titel</label><input name="title" maxlength="120" value="<?=esc((string)($_POST['title']??'Deckzeit DJ Workshop'))?>" required></div>
+<div class="field"><label>Ort</label><input name="venue" maxlength="160" value="<?=esc((string)($_POST['venue']??''))?>"></div>
+<div class="field"><label>Kartenlink (optional)</label><input type="url" name="venue_url" value="<?=esc((string)($_POST['venue_url']??''))?>"></div>
+<div class="field"><label>Datum</label><input type="date" name="workshop_date" value="<?=esc((string)($_POST['workshop_date']??date('Y-m-d',strtotime('+30 days'))))?>" required></div>
+<div class="field"><label>Erster Slot</label><input type="time" name="start_time" value="<?=esc((string)($_POST['start_time']??'11:00'))?>" required></div>
+<div class="field"><label>Anzahl Slots (max. 100)</label><input type="number" min="1" max="100" name="slot_count" value="<?=esc((string)($_POST['slot_count']??8))?>" required></div>
+<div class="field"><label>Dauer je Slot (Min.)</label><input type="number" min="10" max="180" step="5" name="duration" value="<?=esc((string)($_POST['duration']??30))?>" required></div>
+<div class="field"><label>Pause zwischen Slots (Min.)</label><input type="number" min="0" max="60" step="5" name="break_minutes" value="<?=esc((string)($_POST['break_minutes']??0))?>" required></div>
+<div class="field full"><label>Kurze Beschreibung</label><textarea name="description" rows="3" maxlength="1000"><?=esc((string)($_POST['description']??''))?></textarea></div></div>
+<h2>Admin-Zugang</h2><div class="form-grid"><div class="field full"><label>Admin-Passwort (mind. 12 Zeichen)</label><input type="password" name="admin_pass" minlength="12" required autocomplete="new-password"></div></div>
+<h2>E-Mail-Versand</h2><p class="hint">Standard ist SMTP. Eine E-Mail-Adresse für Buchungsbestaetigungen wird nach dem Versand nicht gespeichert.</p><div class="form-grid">
+<div class="field"><label>Versandart</label><select name="mail_method"><option value="smtp">SMTP</option><option value="mail">PHP mail()</option></select></div>
+<div class="field"><label>Absender-E-Mail</label><input type="email" name="from_email" required></div>
+<div class="field"><label>Absendername</label><input name="from_name" maxlength="120"></div>
+<div class="field"><label>SMTP-Server</label><input name="smtp_host" value="<?=esc((string)($_POST['smtp_host']??''))?>" placeholder="KAS-Login.kasserver.com"><span class="hint">Bei ALL-INKL: KAS-Login.kasserver.com</span></div>
+<div class="field"><label>SMTP-Port</label><input type="number" name="smtp_port" value="<?=esc((string)($_POST['smtp_port']??587))?>"></div>
+<div class="field"><label>Verschlüsselung</label><select name="smtp_security"><option value="tls">STARTTLS</option><option value="ssl">SSL/TLS</option></select></div>
+<div class="field"><label>SMTP-Benutzer</label><input name="smtp_user"></div>
+<div class="field"><label>SMTP-Passwort</label><input type="password" name="smtp_pass" autocomplete="new-password"></div></div>
+<h2>Datenschutzhinweis</h2><div class="form-grid">
+<div class="field"><label>Verantwortliche Person / Organisation</label><input name="privacy_name" maxlength="160" value="<?=esc((string)($_POST['privacy_name']??''))?>"></div>
+<div class="field"><label>Kontakt für Datenschutzanfragen</label><input name="privacy_contact" maxlength="200" value="<?=esc((string)($_POST['privacy_contact']??''))?>"></div></div>
+<div class="form-actions"><span class="hint">Vor dem Livegang Betreiberangaben vervollstaendigen und Cronjob einrichten.</span><button class="button" type="submit">Einrichtung speichern</button></div>
+</form>
+<?php endif; ?>
+<footer class="footer"><span>DECKZEIT · DATENARM ENTWORFEN</span><span>PHP 8.2+ / MARIADB</span></footer>
+</main></body></html>

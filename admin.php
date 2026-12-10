@@ -1,0 +1,165 @@
+<?php
+declare(strict_types=1);
+require __DIR__.'/lib.php';
+
+function saveAppConfig(array $changes):void{
+    global $config;
+    $next=array_replace_recursive($config,$changes);
+    $tmp=__DIR__.'/.config-'.bin2hex(random_bytes(8)).'.tmp';
+    $text="<?php\nreturn ".var_export($next,true).";\n";
+    if(file_put_contents($tmp,$text,LOCK_EX)===false||!rename($tmp,__DIR__.'/config.php'))throw new RuntimeException('Konfiguration konnte nicht gespeichert werden.');
+    @chmod(__DIR__.'/config.php',0600);$config=$next;
+}
+$pdo=db();$error='';$notice=takeFlash();
+if($_SERVER['REQUEST_METHOD']==='POST'){
+    $action=(string)($_POST['action']??'');
+    if($action==='login'){
+        requireCsrf();
+        if(!mayAttemptAdminLogin()){$error='Zu viele Versuche. Bitte warte 15 Minuten.';recordAdminAccess(false);}
+        elseif(password_verify((string)($_POST['password']??''),(string)$config['admin_hash'])){
+            session_regenerate_id(true);$_SESSION['admin_ok']=true;$_SESSION['csrf']=bin2hex(random_bytes(32));recordAdminAccess(true);redirectTo('admin.php');
+        }else{recordFailedAdminAttempt();recordAdminAccess(false);$error='Anmeldung fehlgeschlagen.';}
+    }elseif($action==='logout'){
+        requireAdmin();requireCsrf();unset($_SESSION['admin_ok']);session_regenerate_id(true);redirectTo('admin.php');
+    }else{
+        requireAdmin();requireCsrf();
+        try{
+            if($action==='save_workshop'){
+                $pdo->beginTransaction();$pdo->query('SELECT id FROM workshop WHERE id=1 FOR UPDATE')->fetch();$old=workshop();
+                $new=[
+                    'title'=>trim((string)($_POST['title']??'')),
+                    'description'=>trim((string)($_POST['description']??'')),
+                    'venue'=>trim((string)($_POST['venue']??'')),
+                    'venue_url'=>trim((string)($_POST['venue_url']??'')),
+                    'workshop_date'=>trim((string)($_POST['workshop_date']??'')),
+                    'start_time'=>trim((string)($_POST['start_time']??'')),
+                    'slot_count'=>(int)($_POST['slot_count']??0),
+                    'duration_minutes'=>(int)($_POST['duration_minutes']??0),
+                    'break_minutes'=>(int)($_POST['break_minutes']??0),
+                ];
+                if($new['title']===''||strlen($new['title'])>120||strlen($new['description'])>1000||strlen($new['venue'])>160||!validHttpUrl($new['venue_url'])||!validSchedule($new['workshop_date'],$new['start_time'],$new['slot_count'],$new['duration_minutes'],$new['break_minutes']))throw new RuntimeException('Bitte prüfe Workshop-Titel, Ort und Slot-Einstellungen.');
+                $proposal=$old;foreach($new as $k=>$v)$proposal[$k]=$v;
+                $newSlots=slotStarts($proposal);
+                $booked=$pdo->query('SELECT id,slot_start FROM bookings ORDER BY slot_start')->fetchAll();
+                $invalid=array_values(array_filter($booked,fn($b)=>!in_array($b['slot_start'],$newSlots,true)));
+                if($invalid){$_SESSION['schedule_plan']=$new;$pdo->commit();flash('warn','Der vorgeschlagene Zeitplan betrifft '.count($invalid).' Buchung(en). Weise sie im Pruefschritt einem neuen Slot zu oder sage sie dort ab.');redirectTo('admin.php#schedule-review');}
+                $s=$pdo->prepare('UPDATE workshop SET title=?,description=?,venue=?,venue_url=?,workshop_date=?,start_time=?,slot_count=?,duration_minutes=?,break_minutes=?,updated_at=NOW() WHERE id=1');
+                $s->execute([$new['title'],$new['description'],$new['venue'],$new['venue_url'],$new['workshop_date'],$new['start_time'],$new['slot_count'],$new['duration_minutes'],$new['break_minutes']]);$pdo->commit();
+                unset($_SESSION['schedule_plan']);flash('ok','Workshop-Einstellungen gespeichert.');redirectTo('admin.php#workshop');
+            }
+            if($action==='cancel_schedule_plan'){unset($_SESSION['schedule_plan']);flash('ok','Zeitplanvorschlag verworfen.');redirectTo('admin.php#workshop');}
+            if($action==='apply_schedule'){
+                $new=$_SESSION['schedule_plan']??null;if(!is_array($new))throw new RuntimeException('Kein Zeitplan wartet auf Bestaetigung.');
+                $pdo->beginTransaction();$pdo->query('SELECT id FROM workshop WHERE id=1 FOR UPDATE')->fetch();$old=workshop();$proposal=$old;foreach($new as $k=>$v)$proposal[$k]=$v;
+                if(!validSchedule($new['workshop_date'],$new['start_time'],(int)$new['slot_count'],(int)$new['duration_minutes'],(int)$new['break_minutes']))throw new RuntimeException('Der vorgeschlagene Zeitplan ist ungueltig.');
+                $newSlots=slotStarts($proposal);$rows=$pdo->query('SELECT * FROM bookings ORDER BY id FOR UPDATE')->fetchAll();$mapping=$_POST['mapping']??[];$kept=[];$used=[];$cancelled=0;
+                foreach($rows as $row){$target=$row['slot_start'];if(!in_array($target,$newSlots,true)){$choice=is_array($mapping)?(string)($mapping[(string)$row['id']]??''):'';if($choice==='cancel'){$cancelled++;continue;}if(!in_array($choice,$newSlots,true))throw new RuntimeException('Bitte fuer jede betroffene Buchung einen Slot waehlen oder Absage auswaehlen.');$target=$choice;}
+                    if(new DateTimeImmutable($target,new DateTimeZone('Europe/Berlin'))<=currentTime())throw new RuntimeException('Buchungen koennen nur auf zukuenftige Slots gelegt werden.');
+                    if(isset($used[$target]))throw new RuntimeException('Mehrere Buchungen wurden demselben Slot zugewiesen.');$used[$target]=true;$row['slot_start']=$target;$kept[]=$row;
+                }
+                $pdo->exec('DELETE FROM bookings');$insert=$pdo->prepare('INSERT INTO bookings(id,workshop_id,dj_name,dj_name_norm,slot_start,manage_hash,created_at) VALUES(?,?,?,?,?,?,?)');
+                foreach($kept as $row)$insert->execute([$row['id'],$row['workshop_id'],$row['dj_name'],$row['dj_name_norm'],$row['slot_start'],$row['manage_hash'],$row['created_at']]);
+                $s=$pdo->prepare('UPDATE workshop SET title=?,description=?,venue=?,venue_url=?,workshop_date=?,start_time=?,slot_count=?,duration_minutes=?,break_minutes=?,updated_at=NOW() WHERE id=1');
+                $s->execute([$new['title'],$new['description'],$new['venue'],$new['venue_url'],$new['workshop_date'],$new['start_time'],$new['slot_count'],$new['duration_minutes'],$new['break_minutes']]);$pdo->commit();unset($_SESSION['schedule_plan']);
+                flash('ok','Zeitplan gespeichert; '.count($kept).' Buchung(en) behalten, '.$cancelled.' abgesagt.');redirectTo('admin.php#bookings');
+            }
+            if($action==='update_booking'){
+                $id=(int)($_POST['booking_id']??0);$name=trim((string)($_POST['dj_name']??''));$target=(string)($_POST['slot_start']??'');
+                if(!validDjName($name)||!in_array($target,slotStarts(),true))throw new RuntimeException('Bitte prüfe DJ-Name und Zielslot.');
+                $s=$pdo->prepare('UPDATE bookings SET dj_name=?,dj_name_norm=?,slot_start=? WHERE id=?');$s->execute([$name,djNameNorm($name),$target,$id]);
+                flash('ok','Buchung aktualisiert.');redirectTo('admin.php#bookings');
+            }
+            if($action==='delete_booking'){
+                $pdo->prepare('DELETE FROM bookings WHERE id=?')->execute([(int)($_POST['booking_id']??0)]);
+                flash('ok','Buchung abgesagt.');redirectTo('admin.php#bookings');
+            }
+            if($action==='reissue_token'){
+                if((string)($_POST['verified']??'')!=='yes')throw new RuntimeException('Bitte bestaetige zuerst die persoenliche Pruefung.');
+                $id=(int)($_POST['booking_id']??0);$token=randomToken();
+                $s=$pdo->prepare('UPDATE bookings SET manage_hash=? WHERE id=?');$s->execute([tokenHash($token),$id]);
+                if($s->rowCount()!==1)throw new RuntimeException('Buchung nicht gefunden.');
+                flash('secret','Neuer Verwaltungscode (einmalig anzeigen und der Person direkt mitteilen): '.$token);redirectTo('admin.php#bookings');
+            }
+            if($action==='reset_bookings'){
+                if((string)($_POST['confirm_reset']??'')!=='RESET')throw new RuntimeException('Tippe RESET zur Bestätigung ein.');
+                $pdo->beginTransaction();$pdo->query('SELECT id FROM workshop WHERE id=1 FOR UPDATE')->fetch();$pdo->exec('DELETE FROM bookings');$pdo->commit();unset($_SESSION['schedule_plan']);flash('ok','Alle Buchungen und Verwaltungstokens wurden gelöscht. Workshop-Einstellungen bleiben erhalten.');redirectTo('admin.php#privacy');
+            }
+            if($action==='save_mail'){
+                $method=(string)($_POST['method']??'smtp');$from=trim((string)($_POST['from_email']??''));$fromName=trim((string)($_POST['from_name']??''));$host=trim((string)($_POST['smtp_host']??''));$port=(int)($_POST['smtp_port']??587);$security=(string)($_POST['smtp_security']??'tls');$user=trim((string)($_POST['smtp_user']??''));$pass=(string)($_POST['smtp_pass']??'');
+                if(!in_array($method,['smtp','mail'],true)||!filter_var($from,FILTER_VALIDATE_EMAIL)||($method==='smtp'&&(!validSmtpHost($host)||$port<1||$port>65535||!in_array($security,['tls','ssl'],true))))throw new RuntimeException('Bitte prüfe die Mail-Einstellungen.');
+                if($pass==='')$pass=(string)($config['mail']['smtp_pass']??'');
+                saveAppConfig(['mail'=>['method'=>$method,'from_email'=>$from,'from_name'=>$fromName,'smtp_host'=>$host,'smtp_port'=>$port,'smtp_security'=>$security,'smtp_user'=>$user,'smtp_pass'=>$pass]]);
+                flash('ok','Mail-Einstellungen gespeichert.');redirectTo('admin.php#mail');
+            }
+            if($action==='test_mail'){
+                $to=trim((string)($_POST['test_to']??''));
+                if(!filter_var($to,FILTER_VALIDATE_EMAIL))throw new RuntimeException('Bitte eine gültige Test-E-Mail-Adresse eingeben.');
+                if(!sendBookingMail($to,'',true))throw new RuntimeException('Testmail konnte nicht versendet werden. Prüfe Versandart, Zugangsdaten und Absender.');
+                flash('ok','Testmail wurde an die eingegebene Adresse übergeben.');redirectTo('admin.php#mail');
+            }
+            if($action==='save_privacy'){
+                saveAppConfig(['privacy_name'=>trim((string)($_POST['privacy_name']??'')),'privacy_contact'=>trim((string)($_POST['privacy_contact']??''))]);
+                flash('ok','Betreiberangaben gespeichert.');redirectTo('admin.php#privacy');
+            }
+            if($action==='change_password'){
+                $current=(string)($_POST['current_password']??'');$new=(string)($_POST['new_password']??'');
+                if(!password_verify($current,(string)$config['admin_hash'])||strlen($new)<12)throw new RuntimeException('Aktuelles Passwort prüfen; das neue Passwort braucht mindestens 12 Zeichen.');
+                saveAppConfig(['admin_hash'=>password_hash($new,PASSWORD_DEFAULT)]);session_regenerate_id(true);$_SESSION['csrf']=bin2hex(random_bytes(32));flash('ok','Admin-Passwort geaendert.');redirectTo('admin.php#account');
+            }
+        }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();$error=$e->getMessage();}
+    }
+}
+$event=workshop();
+$bookings=$pdo->query('SELECT * FROM bookings ORDER BY slot_start')->fetchAll();
+$slots=slotStarts($event);
+$schedulePlan=$_SESSION['schedule_plan']??null;$planEvent=null;$planSlots=[];$affectedBookings=[];$occupiedPlan=[];
+if(is_array($schedulePlan)){$planEvent=$event;foreach($schedulePlan as $k=>$v)$planEvent[$k]=$v;$planSlots=slotStarts($planEvent);foreach($bookings as $b){if(!in_array($b['slot_start'],$planSlots,true))$affectedBookings[]=$b;else $occupiedPlan[$b['slot_start']]=true;}}
+$statSince=adminStatsStartDate();$statStmt=$pdo->prepare('SELECT access_day,success_count,failure_count FROM admin_access_stats WHERE access_day>=? ORDER BY access_day DESC');$statStmt->execute([$statSince]);$stats=$statStmt->fetchAll();
+$flashNotice=$notice;
+if(!$flashNotice)$flashNotice=takeFlash();
+?>
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101210"><title>Admin · <?=h($event['title'])?></title><link rel="stylesheet" href="assets/app.css"></head><body>
+<main class="wrap admin-wrap">
+<header class="topbar"><a class="brand" href="index.php"><span class="brandmark">D</span><span><?=h(strtoupper($event['title']))?><small>ADMIN</small></span></a><?php if(adminLoggedIn()):?><form method="post"><input type="hidden" name="action" value="logout"><?=csrfField()?><button class="text-button" type="submit">Abmelden</button></form><?php else:?><a class="admin-link" href="index.php">Zur Anmeldung ↗</a><?php endif;?></header>
+<?php if(!adminLoggedIn()):?>
+<section class="login-panel panel"><p class="eyebrow">ADMIN-BEREICH</p><h1>Anmeldung</h1><?php if($error!==''):?><div class="notice error"><?=h($error)?></div><?php endif;?><form method="post" class="form-grid"><input type="hidden" name="action" value="login"><?=csrfField()?><div class="field full"><label for="password">Admin-Passwort</label><input id="password" name="password" type="password" autocomplete="current-password" required></div><div class="full form-actions"><span class="hint">Der Zugang ist gegen haeufige Fehlversuche begrenzt.</span><button class="button" type="submit">Anmelden</button></div></form></section>
+<?php else:?>
+<nav class="admin-nav"><a href="#workshop">Workshop</a><a href="#bookings">Buchungen</a><a href="#mail">E-Mail</a><a href="#privacy">Datenschutz</a><a href="#stats">Zugriffsstatistik</a></nav>
+<?php if($flashNotice):?><div class="notice <?=h($flashNotice['kind'])?>"><?=nl2br(h($flashNotice['message']))?></div><?php endif;?><?php if($error!==''):?><div class="notice error"><?=h($error)?></div><?php endif;?>
+<?php if($planEvent):?><section class="panel schedule-review" id="schedule-review"><div class="section-head"><div><p class="eyebrow">ZEITPLAN PRUEFEN</p><h2>Betroffene Buchungen zuordnen</h2><p>Der neue Zeitplan wird erst nach dieser Zuordnung gespeichert.</p><?php if(!$affectedBookings):?><p class="hint">Keine Buchungen benoetigen eine neue Zuordnung.</p><?php endif;?></div><span class="step"><?=count($affectedBookings)?> OFFEN</span></div><form method="post"><input type="hidden" name="action" value="apply_schedule"><?=csrfField()?><?php foreach($affectedBookings as $b):?><div class="mapping-row"><div><strong><?=h($b['dj_name'])?></strong><small>Bisher: <?=h(displayDate(substr($b['slot_start'],0,10)))?> · <?=h(formatSlot($b['slot_start']))?></small></div><select name="mapping[<?=h((string)$b['id'])?>]" required><option value="">Neuen Slot waehlen oder absagen</option><?php foreach($planSlots as $slot):if(isset($occupiedPlan[$slot])||new DateTimeImmutable($slot,new DateTimeZone('Europe/Berlin'))<=currentTime())continue;?><option value="<?=h($slot)?>"><?=h(displayDate(substr($slot,0,10)))?> · <?=h(formatSlot($slot))?></option><?php endforeach;?><option value="cancel">Buchung absagen</option></select></div><?php endforeach;?><div class="form-actions"><span class="hint">Verwaltungscodes bleiben erhalten; abgesagte Buchungen verlieren ihren Zugang.</span><button class="button" type="submit">Zuordnung speichern</button></div></form><form method="post" class="cancel-plan"><input type="hidden" name="action" value="cancel_schedule_plan"><?=csrfField()?><button class="text-button" type="submit">Vorschlag verwerfen</button></form></section><?php endif;?>
+<section class="panel" id="workshop"><div class="section-head"><div><p class="eyebrow">WORKSHOP KONFIGURATION</p><h2>Termineinstellungen</h2></div><span class="step"><?=count($bookings)?> BUCHUNGEN</span></div>
+<form method="post" class="form-grid"><input type="hidden" name="action" value="save_workshop"><?=csrfField()?>
+<div class="field full"><label>Titel</label><input name="title" maxlength="120" value="<?=h($event['title'])?>" required></div>
+<div class="field full"><label>Kurzbeschreibung</label><textarea name="description" rows="3" maxlength="1000"><?=h($event['description'])?></textarea></div>
+<div class="field"><label>Ort</label><input name="venue" maxlength="160" value="<?=h($event['venue'])?>"></div>
+<div class="field"><label>Kartenlink (optional)</label><input type="url" name="venue_url" value="<?=h($event['venue_url'])?>"></div>
+<div class="field"><label>Datum</label><input type="date" name="workshop_date" value="<?=h($event['workshop_date'])?>" required></div>
+<div class="field"><label>Startzeit</label><input type="time" name="start_time" value="<?=h(substr($event['start_time'],0,5))?>" required></div>
+<div class="field"><label>Anzahl Slots (max. 100)</label><input type="number" min="1" max="100" name="slot_count" value="<?=h((string)$event['slot_count'])?>" required></div>
+<div class="field"><label>Dauer je Slot (Min.)</label><input type="number" min="10" max="180" step="5" name="duration_minutes" value="<?=h((string)$event['duration_minutes'])?>" required></div>
+<div class="field"><label>Pause zwischen Slots (Min.)</label><input type="number" min="0" max="60" step="5" name="break_minutes" value="<?=h((string)$event['break_minutes'])?>" required></div>
+<div class="full form-actions"><span class="hint">Zeitplan-Änderungen, die gebuchte Slots verschieben, werden blockiert. Verschiebe oder sage diese Buchungen zuerst einzeln ab.</span><button class="button" type="submit">Einstellungen speichern</button></div></form></section>
+<section class="panel" id="bookings"><div class="section-head"><div><p class="eyebrow">TEILNEHMER</p><h2>Buchungen bearbeiten</h2></div><span class="step"><?=count($bookings)?> GEBUCHT</span></div>
+<?php if(!$bookings):?><p class="hint">Noch keine Buchungen.</p><?php else:?><div class="booking-list"><?php foreach($bookings as $b):?><article class="booking-row"><form method="post" class="admin-booking-edit"><input type="hidden" name="action" value="update_booking"><?=csrfField()?><input type="hidden" name="booking_id" value="<?=h((string)$b['id'])?>"><div class="field"><label>DJ-Name</label><input name="dj_name" maxlength="32" value="<?=h($b['dj_name'])?>" required></div><div class="field"><label>Slot</label><select name="slot_start"><?php foreach($slots as $slot):$isTaken=false;foreach($bookings as $other)if((int)$other['id']!==(int)$b['id']&&$other['slot_start']===$slot)$isTaken=true;if($isTaken)continue;?><option value="<?=h($slot)?>" <?=$slot===$b['slot_start']?'selected':''?>><?=h(displayDate(substr($slot,0,10)))?> · <?=h(formatSlot($slot))?></option><?php endforeach;?></select></div><button class="button secondary" type="submit">Speichern</button></form><details class="reissue-access"><summary>Zugang erneuern</summary><form method="post" data-confirm="Alten Zugang widerrufen und neuen Code erzeugen?"><input type="hidden" name="action" value="reissue_token"><?=csrfField()?><input type="hidden" name="booking_id" value="<?=h((string)$b['id'])?>"><label class="verify-label"><input type="checkbox" name="verified" value="yes" required> Person persoenlich geprueft</label><button class="text-button" type="submit">Neuen Code erzeugen</button></form></details><form method="post" class="delete-booking" data-confirm="Buchung von <?=h($b['dj_name'])?> absagen?"><input type="hidden" name="action" value="delete_booking"><?=csrfField()?><input type="hidden" name="booking_id" value="<?=h((string)$b['id'])?>"><button class="text-button danger" type="submit">Absagen</button></form></article><?php endforeach;?></div><?php endif;?></section>
+<section class="panel" id="mail"><div class="section-head"><div><p class="eyebrow">VERSAND</p><h2>E-Mail-Einstellungen</h2></div><span class="step"><?=h(strtoupper($config['mail']['method']??'SMTP'))?></span></div>
+<form method="post" class="form-grid"><input type="hidden" name="action" value="save_mail"><?=csrfField()?>
+<div class="field"><label>Versandart</label><select name="method"><option value="smtp" <?=($config['mail']['method']??'smtp')==='smtp'?'selected':''?>>SMTP (Standard)</option><option value="mail" <?=($config['mail']['method']??'')==='mail'?'selected':''?>>PHP mail()</option></select></div>
+<div class="field"><label>Absender-E-Mail</label><input type="email" name="from_email" value="<?=h((string)($config['mail']['from_email']??''))?>" required></div>
+<div class="field"><label>Absendername</label><input name="from_name" maxlength="120" value="<?=h((string)($config['mail']['from_name']??''))?>"></div>
+<div class="field"><label>SMTP-Server</label><input name="smtp_host" value="<?=h((string)($config['mail']['smtp_host']??''))?>"></div>
+<div class="field"><label>SMTP-Port</label><input type="number" name="smtp_port" value="<?=h((string)($config['mail']['smtp_port']??587))?>"></div>
+<div class="field"><label>Verschlüsselung</label><select name="smtp_security"><option value="tls" <?=($config['mail']['smtp_security']??'tls')==='tls'?'selected':''?>>STARTTLS</option><option value="ssl" <?=($config['mail']['smtp_security']??'')==='ssl'?'selected':''?>>SSL/TLS</option></select></div>
+<div class="field"><label>SMTP-Benutzer</label><input name="smtp_user" value="<?=h((string)($config['mail']['smtp_user']??''))?>"></div>
+<div class="field"><label>Neues SMTP-Passwort (leer = beibehalten)</label><input type="password" name="smtp_pass" autocomplete="new-password"></div>
+<div class="full form-actions"><span class="hint">Empfänger-Adressen werden nicht gespeichert. Versand über SMTP oder PHP mail().</span><button class="button" type="submit">Mail-Einstellungen speichern</button></div></form>
+<form method="post" class="test-mail"><input type="hidden" name="action" value="test_mail"><?=csrfField()?><div class="field"><label>Testmail an</label><input type="email" name="test_to" required placeholder="deine-adresse@example.org"></div><button class="button secondary" type="submit">Testmail senden</button></form></section>
+<section class="panel" id="privacy"><div class="section-head"><div><p class="eyebrow">DATENSCHUTZ</p><h2>Verantwortliche Stelle</h2></div></div>
+<form method="post" class="form-grid"><input type="hidden" name="action" value="save_privacy"><?=csrfField()?><div class="field"><label>Person oder Organisation</label><input name="privacy_name" maxlength="160" value="<?=h((string)($config['privacy_name']??''))?>"></div><div class="field"><label>Kontakt für Datenschutzanfragen</label><input name="privacy_contact" maxlength="200" value="<?=h((string)($config['privacy_contact']??''))?>"></div><div class="full form-actions"><span class="hint">Bitte Betreiberangaben vor der Veröffentlichung vervollstaendigen.</span><button class="button" type="submit">Angaben speichern</button></div></form>
+<div class="rule"></div><h3>Manuelles Zurücksetzen</h3><p class="hint">Löscht alle Buchungen und Verwaltungstokens sofort. Workshop-Einstellungen bleiben erhalten.</p><form method="post" class="reset-form" data-confirm="Alle Buchungen dauerhaft loeschen?"><input type="hidden" name="action" value="reset_bookings"><?=csrfField()?><div class="field"><label>Zur Bestätigung RESET eintippen</label><input name="confirm_reset" required></div><button class="button danger-button" type="submit">Alle Buchungen loeschen</button></form>
+<div class="rule"></div><p class="eyebrow">TAEGLICHER CRONJOB</p><p class="hint">Buchungsdaten werden sieben Tage nach dem Workshop gelöscht. Kopiere diese vertrauliche URL in den KAS-Cronjob:</p><code class="cron-url"><?=h(appBaseUrl().'/cron.php?key='.$config['purge_key'])?></code>
+</section>
+<section class="panel" id="stats"><div class="section-head"><div><p class="eyebrow">LETZTE 30 TAGE</p><h2>Admin-Zugriffe</h2></div></div><p class="hint">Nur Tagesaggregate. Fuer die Anmeldebegrenzung werden kurzzeitig HMAC-IP-Kennungen genutzt; keine rohen IP-Adressen.</p><div class="stats-list"><?php foreach($stats as $s):?><div class="stat-row"><strong><?=h($s['access_day'])?></strong><span>Erfolgreich <?=h((string)$s['success_count'])?></span><span>Fehlgeschlagen <?=h((string)$s['failure_count'])?></span></div><?php endforeach;?></div></section>
+<section class="panel" id="account"><div class="section-head"><div><p class="eyebrow">ZUGANG</p><h2>Admin-Passwort ändern</h2></div></div><form method="post" class="form-grid"><input type="hidden" name="action" value="change_password"><?=csrfField()?><div class="field"><label>Aktuelles Passwort</label><input type="password" name="current_password" required></div><div class="field"><label>Neues Passwort (mind. 12 Zeichen)</label><input type="password" name="new_password" minlength="12" required autocomplete="new-password"></div><div class="full form-actions"><button class="button" type="submit">Passwort ändern</button></div></form></section>
+<?php endif;?>
+<footer class="footer"><a href="privacy.php">Datenschutzhinweis</a><span>DECKZEIT · ADMIN</span><a href="index.php">Zur öffentlichen Seite</a></footer>
+</main><script defer src="assets/app.js"></script></body></html>

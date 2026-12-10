@@ -1,0 +1,84 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__.'/validation.php';
+if (PHP_VERSION_ID < 80200) { http_response_code(500); exit('PHP 8.2 oder neuer wird benoetigt.'); }
+$configFile=__DIR__.'/config.php';
+if (!is_file($configFile)) { header('Location: setup.php'); exit; }
+$config=require $configFile;
+date_default_timezone_set($config['timezone']??'Europe/Berlin');
+session_name('djws_'.substr(hash('sha256',(string)$config['app_key']),0,12));
+session_set_cookie_params(['lifetime'=>0,'path'=>'/','secure'=>(!empty($_SERVER['HTTPS'])&&$_SERVER['HTTPS']!=='off'),'httponly'=>true,'samesite'=>'Lax']);
+if(session_status()!==PHP_SESSION_ACTIVE)session_start();
+header('Cache-Control: no-store, private');
+if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') header('Strict-Transport-Security: max-age=31536000');
+header('X-Content-Type-Options: nosniff');header('X-Frame-Options: DENY');header('Referrer-Policy: no-referrer');header('Permissions-Policy: camera=(), microphone=(), geolocation=()');
+header("Content-Security-Policy: default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'");
+function h(string $v):string{return htmlspecialchars($v,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');}
+function db():PDO{static $p=null;global $config;if($p instanceof PDO)return $p;$dsn='mysql:host='.$config['db_host'].';dbname='.$config['db_name'].';charset=utf8mb4';$p=new PDO($dsn,$config['db_user'],$config['db_pass'],[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC,PDO::ATTR_EMULATE_PREPARES=>false,PDO::ATTR_TIMEOUT=>5]);return $p;}
+function ensureSchema(PDO $p):void{
+$p->exec("CREATE TABLE IF NOT EXISTS workshop(id TINYINT UNSIGNED PRIMARY KEY,title VARCHAR(120) NOT NULL,description VARCHAR(1000) NOT NULL DEFAULT '',venue VARCHAR(160) NOT NULL DEFAULT '',venue_url VARCHAR(500) NOT NULL DEFAULT '',workshop_date DATE NOT NULL,start_time TIME NOT NULL,slot_count SMALLINT UNSIGNED NOT NULL,duration_minutes SMALLINT UNSIGNED NOT NULL,break_minutes SMALLINT UNSIGNED NOT NULL DEFAULT 0,updated_at DATETIME NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+$p->exec("CREATE TABLE IF NOT EXISTS bookings(id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,workshop_id TINYINT UNSIGNED NOT NULL DEFAULT 1,dj_name VARCHAR(48) NOT NULL,dj_name_norm VARCHAR(96) NOT NULL,slot_start DATETIME NOT NULL,manage_hash CHAR(64) NOT NULL,created_at DATETIME NOT NULL,UNIQUE KEY uq_booking_slot(workshop_id,slot_start),UNIQUE KEY uq_booking_name(workshop_id,dj_name_norm),UNIQUE KEY uq_manage_hash(manage_hash),CONSTRAINT fk_booking_workshop FOREIGN KEY(workshop_id) REFERENCES workshop(id) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+$p->exec("CREATE TABLE IF NOT EXISTS admin_access_stats(access_day DATE PRIMARY KEY,success_count INT UNSIGNED NOT NULL DEFAULT 0,failure_count INT UNSIGNED NOT NULL DEFAULT 0) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+$p->exec("CREATE TABLE IF NOT EXISTS admin_rate_limits(ip_hash CHAR(64) NOT NULL,attempted_at DATETIME NOT NULL,KEY ix_rate_ip_time(ip_hash,attempted_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+}
+function csrfToken():string{if(empty($_SESSION['csrf']))$_SESSION['csrf']=bin2hex(random_bytes(32));return(string)$_SESSION['csrf'];}
+function csrfField():string{return'<input type="hidden" name="csrf" value="'.h(csrfToken()).'">';}
+function requireCsrf():void{$s=(string)($_POST['csrf']??'');if($s===''||!hash_equals(csrfToken(),$s)){http_response_code(400);exit('Ungültige Sitzung. Bitte lade die Seite neu.');}}
+function redirectTo(string $p):never{header('Location: '.$p,true,303);exit;}
+function flash(string $k,string $m):void{$_SESSION['flash']=['kind'=>$k,'message'=>$m];}
+function takeFlash():?array{$v=$_SESSION['flash']??null;unset($_SESSION['flash']);return is_array($v)?$v:null;}
+function workshop():array{$r=db()->query('SELECT * FROM workshop WHERE id=1')->fetch();if(!$r)throw new RuntimeException('Workshop-Einstellungen fehlen.');return$r;}
+function slotStarts(?array $e=null):array{$e??=workshop();$z=new DateTimeZone($GLOBALS['config']['timezone']??'Europe/Berlin');$s=new DateTimeImmutable($e['workshop_date'].' '.$e['start_time'],$z);$n=(int)$e['duration_minutes']+(int)$e['break_minutes'];$a=[];for($i=0;$i<(int)$e['slot_count'];$i++)$a[]=$s->modify('+'.($i*$n).' minutes')->format('Y-m-d H:i:s');return$a;}
+function formatSlot(string $v,string $f='H:i'):string{return(new DateTimeImmutable($v,new DateTimeZone($GLOBALS['config']['timezone']??'Europe/Berlin')))->format($f);}
+function displayDate(string $v):string{$m=[1=>'Januar',2=>'Februar',3=>'März',4=>'April',5=>'Mai',6=>'Juni',7=>'Juli',8=>'August',9=>'September',10=>'Oktober',11=>'November',12=>'Dezember'];$d=new DateTimeImmutable($v.' 12:00:00',new DateTimeZone($GLOBALS['config']['timezone']??'Europe/Berlin'));return$d->format('d.').' '.$m[(int)$d->format('n')].' '.$d->format('Y');}
+function djNameNorm(string $v):string{return function_exists('mb_strtolower')?mb_strtolower(trim($v),'UTF-8'):strtolower(trim($v));}
+function validDjName(string $v):bool{return preg_match('/^[\p{L}\p{N} _.-]{2,32}$/u',$v)===1;}
+function randomToken():string{return rtrim(strtr(base64_encode(random_bytes(32)),'+/','-_'),'=');}
+function tokenHash(string $v):string{return hash('sha256',$v);}
+function tokenFromHash(string $v):?array{$s=db()->prepare('SELECT * FROM bookings WHERE manage_hash=? LIMIT 1');$s->execute([$v]);$r=$s->fetch();return$r?:null;}
+function currentTime():DateTimeImmutable{return new DateTimeImmutable('now',new DateTimeZone($GLOBALS['config']['timezone']??'Europe/Berlin'));}
+function adminStatsStartDate(?DateTimeImmutable $now=null):string{return($now??currentTime())->setTime(0,0)->modify('-29 days')->format('Y-m-d');}
+function isPastPurgeDate(array $event):bool{$tz=new DateTimeZone($GLOBALS['config']['timezone']??'Europe/Berlin');$start=new DateTimeImmutable($event['workshop_date'].' '.$event['start_time'],$tz);$minutes=((int)$event['slot_count']-1)*((int)$event['duration_minutes']+(int)$event['break_minutes'])+(int)$event['duration_minutes'];$end=$start->modify('+'.$minutes.' minutes');return currentTime()>=$end->modify('+7 days');}
+function recordAdminAccess(bool $ok):void{$s=db()->prepare('INSERT INTO admin_access_stats(access_day,success_count,failure_count) VALUES(?,?,?) ON DUPLICATE KEY UPDATE success_count=success_count+VALUES(success_count),failure_count=failure_count+VALUES(failure_count)');$s->execute([currentTime()->format('Y-m-d'),$ok?1:0,$ok?0:1]);}
+function clientIpHash():string{global $config;return hash_hmac('sha256',(string)($_SERVER['REMOTE_ADDR']??'unknown'),(string)$config['app_key']);}
+function mayAttemptAdminLogin():bool{$s=db()->prepare('SELECT COUNT(*) FROM admin_rate_limits WHERE ip_hash=? AND attempted_at>=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 15 MINUTE)');$s->execute([clientIpHash()]);return(int)$s->fetchColumn()<5;}
+function recordFailedAdminAttempt():void{$p=db();$p->exec('DELETE FROM admin_rate_limits WHERE attempted_at<DATE_SUB(UTC_TIMESTAMP(),INTERVAL 24 HOUR)');$s=$p->prepare('INSERT INTO admin_rate_limits(ip_hash,attempted_at) VALUES(?,UTC_TIMESTAMP())');$s->execute([clientIpHash()]);}
+function mailSubject(string $v):string{return'=?UTF-8?B?'.base64_encode($v).'?=';}
+function sendBookingMail(string $to, string $url, bool $test = false, ?array $bookingInfo = null): bool {
+    global $config;
+    $mail = $config['mail'];
+    $from = (string) ($mail['from_email'] ?? '');
+    $fromName = (string) ($mail['from_name'] ?? 'DJ Workshop');
+    if (!filter_var($to, FILTER_VALIDATE_EMAIL) || !filter_var($from, FILTER_VALIDATE_EMAIL)) return false;
+
+    $subject = mailSubject($test ? 'DJ Workshop - Testmail' : 'Deine DJ-Workshop-Buchung');
+    if ($test) {
+        $body = "Dies ist eine Testmail. Der E-Mail-Versand ist erreichbar.\r\n\r\n" . $fromName;
+    } else {
+        $details = '';
+        if ($bookingInfo && isset($bookingInfo['slot'])) {
+            $details = "Workshop: " . (string) ($bookingInfo['title'] ?? 'DJ Workshop') . "\r\n";
+            $details .= "Datum: " . displayDate(substr((string) $bookingInfo['slot'], 0, 10)) . "\r\n";
+            $details .= "Slot: " . formatSlot((string) $bookingInfo['slot']) . " Uhr\r\n\r\n";
+        }
+        $body = "Hallo,\r\n\r\nDein Platz ist reserviert.\r\n" . $details;
+        $body .= "Ueber diesen persoenlichen Link kannst du deine Buchung aendern oder absagen:\r\n\r\n";
+        $body .= $url . "\r\n\r\nDer Link ist bis sieben Tage nach Ende des Workshops gueltig. Bitte behandle ihn wie einen Schluessel.\r\n\r\n" . $fromName;
+    }
+
+    if (($mail['method'] ?? 'smtp') === 'mail') {
+        $encodedName = '=?UTF-8?B?' . base64_encode($fromName) . '?=';
+        $headers = 'From: ' . $encodedName . ' <' . $from . ">\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit";
+        return @mail($to, $subject, $body, $headers);
+    }
+    return sendSmtpMail($to, $from, $fromName, $subject, $body, $mail);
+}
+function smtpRead($s):string{$r='';do{$l=fgets($s,515);if($l===false)throw new RuntimeException('SMTP-Verbindung beendet.');$r.=$l;}while(strlen($l)>=4&&$l[3]==='-');return$r;}
+function smtpExpect($s,array $codes):string{$r=smtpRead($s);if(!in_array((int)substr($r,0,3),$codes,true))throw new RuntimeException('SMTP-Antwort unerwartet.');return$r;}
+function smtpCommand($s,string $c,array $codes):string{if(fwrite($s,$c."\r\n")===false)throw new RuntimeException('SMTP-Schreiben fehlgeschlagen.');return smtpExpect($s,$codes);}
+function sendSmtpMail(string $to,string $from,string $name,string $subject,string $body,array $m):bool{$host=trim((string)($m['smtp_host']??''));$port=(int)($m['smtp_port']??587);$security=(string)($m['smtp_security']??'tls');if(!validSmtpHost($host)||$port<1||$port>65535)return false;$target=($security==='ssl'?'ssl://':'tcp://').$host.':'.$port;$s=@stream_socket_client($target,$errno,$errstr,10,STREAM_CLIENT_CONNECT,stream_context_create(['ssl'=>['verify_peer'=>true,'verify_peer_name'=>true,'peer_name'=>$host]]));if(!$s)return false;stream_set_timeout($s,10);try{smtpExpect($s,[220]);$hello=preg_replace('/[^A-Za-z0-9.-]/','',(string)gethostname());smtpCommand($s,'EHLO '.$hello,[250]);if($security==='tls'){smtpCommand($s,'STARTTLS',[220]);if(stream_socket_enable_crypto($s,true,STREAM_CRYPTO_METHOD_TLS_CLIENT)!==true)throw new RuntimeException('TLS konnte nicht aktiviert werden.');smtpCommand($s,'EHLO '.$hello,[250]);}$u=(string)($m['smtp_user']??'');if($u!==''){smtpCommand($s,'AUTH LOGIN',[334]);smtpCommand($s,base64_encode($u),[334]);smtpCommand($s,base64_encode((string)($m['smtp_pass']??'')),[235]);}smtpCommand($s,'MAIL FROM:<'.$from.'>',[250]);smtpCommand($s,'RCPT TO:<'.$to.'>',[250,251]);smtpCommand($s,'DATA',[354]);$n='=?UTF-8?B?'.base64_encode($name).'?=';$msg='From: '.$n.' <'.$from.">\r\nTo: <".$to.">\r\nSubject: ".$subject."\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n".quoted_printable_encode($body);$msg=preg_replace('/(?m)^\./','..',str_replace(["\r\n","\r"],"\n",$msg));$msg=str_replace("\n","\r\n",$msg);if(fwrite($s,$msg."\r\n.\r\n")===false)throw new RuntimeException('SMTP-Nachricht nicht gesendet.');smtpExpect($s,[250]);smtpCommand($s,'QUIT',[221]);fclose($s);return true;}catch(Throwable $e){fclose($s);return false;}}
+function appBaseUrl():string{global $config;return rtrim((string)$config['base_url'],'/');}
+function manageUrl(string $t):string{return appBaseUrl().'/manage.php#manage='.rawurlencode($t);}
+function adminLoggedIn():bool{return!empty($_SESSION['admin_ok']);}
+function requireAdmin():void{if(!adminLoggedIn())redirectTo('admin.php');}
+function purgeOldData(bool $force=false):array{$p=db();$e=workshop();$count=0;if($force||isPastPurgeDate($e)){$count=(int)$p->query('SELECT COUNT(*) FROM bookings')->fetchColumn();$p->exec('DELETE FROM bookings');}$s=$p->prepare('DELETE FROM admin_access_stats WHERE access_day<?');$s->execute([adminStatsStartDate()]);$p->exec('DELETE FROM admin_rate_limits WHERE attempted_at<DATE_SUB(UTC_TIMESTAMP(),INTERVAL 24 HOUR)');return['bookings'=>$count];}
