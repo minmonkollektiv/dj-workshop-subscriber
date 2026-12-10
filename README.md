@@ -71,3 +71,7 @@ GitHub Actions führt PHP-Syntaxprüfung und PHP-Tests mit PHP 8.2, 8.3 und 8.4 
 - `privacy.php` – öffentlicher Datenschutzhinweis
 - `assets/` – Gestaltung, Bestätigungsdialoge und Magic-Link-Verarbeitung
 - `.github/workflows/ci.yml` – Tests und Syntaxprüfung
+
+## Lizenz
+
+Copyright (C) 2026 MinMon Kollektiv. Dieses Projekt steht unter der GNU Affero General Public License, Version 3 oder einer späteren Version (`AGPL-3.0-or-later`). Der vollständige Lizenztext liegt in [`LICENSE`](LICENSE).
