@@ -93,8 +93,9 @@ function redirectTo(string $p): never {
     exit;
 }
 
-function flash(string $k, string $m): void {
-    $_SESSION['flash'] = ['kind' => $k, 'message' => $m];
+/** $extra adds optional keys to the message, e.g. 'calendar' => booked slot for a calendar link. */
+function flash(string $k, string $m, array $extra = []): void {
+    $_SESSION['flash'] = ['kind' => $k, 'message' => $m] + $extra;
 }
 
 function takeFlash(): ?array {
@@ -181,6 +182,15 @@ function isPastPurgeDate(array $event): bool {
     return currentTime() >= eventEnd($event)->modify('+7 days');
 }
 
+/** Signup stays open while at least one slot has not started yet, also during the workshop. */
+function signupOpen(array $event, ?DateTimeImmutable $now = null): bool {
+    $now ??= currentTime();
+    foreach (slotStarts($event) as $slot) {
+        if (new DateTimeImmutable($slot, appTimezone()) > $now) return true;
+    }
+    return false;
+}
+
 // ---- Live view ----
 
 /** Selectable live visuals; keys match SCENES in assets/live-visuals.mjs. */
@@ -252,6 +262,72 @@ function formatRemaining(int $seconds): string {
     $m = intdiv($seconds % 3600, 60);
     $s = $seconds % 60;
     return $h > 0 ? sprintf('%d:%02d:%02d', $h, $m, $s) : sprintf('%02d:%02d', $m, $s);
+}
+
+// ---- Calendar file for a booked slot ----
+
+/** Escapes a TEXT value for iCalendar (RFC 5545, 3.3.11). */
+function icsText(string $v): string {
+    return str_replace(["\\", ';', ',', "\r\n", "\n", "\r"], ["\\\\", '\;', '\,', '\n', '\n', '\n'], $v);
+}
+
+/** Folds a content line to at most 75 octets without splitting a UTF-8 character. */
+function icsFold(string $line): string {
+    $out = '';
+    $len = 0;
+    foreach (preg_split('//u', $line, -1, PREG_SPLIT_NO_EMPTY) as $char) {
+        if ($len + strlen($char) > 75) {
+            $out .= "\r\n ";
+            $len = 1;
+        }
+        $out .= $char;
+        $len += strlen($char);
+    }
+    return $out;
+}
+
+/**
+ * Calendar entry for one slot. It holds only public workshop data (no DJ name, no
+ * management link), so it may be served to anyone who knows the slot time.
+ */
+function slotCalendar(array $event, string $slot, string $url, DateTimeImmutable $stamp): string {
+    $utc = new DateTimeZone('UTC');
+    $start = new DateTimeImmutable($slot, appTimezone());
+    $end = $start->modify('+'.(int) $event['duration_minutes'].' minutes');
+    $host = (string) (parse_url($url, PHP_URL_HOST) ?: 'dj-workshop');
+    $title = (string) $event['title'];
+    $venue = (string) ($event['venue'] ?? '');
+    $description = 'Dein DJ-Slot: '.$title.'. Bring ein paar Platten mit.'."\n".$url;
+    $lines = [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'PRODID:-//DJ Workshop//Slot//DE',
+        'CALSCALE:GREGORIAN',
+        'METHOD:PUBLISH',
+        'BEGIN:VEVENT',
+        'UID:slot-'.substr(hash('sha256', $url.'|'.$slot), 0, 24).'@'.$host,
+        'DTSTAMP:'.$stamp->setTimezone($utc)->format('Ymd\THis\Z'),
+        'DTSTART:'.$start->setTimezone($utc)->format('Ymd\THis\Z'),
+        'DTEND:'.$end->setTimezone($utc)->format('Ymd\THis\Z'),
+        'SUMMARY:'.icsText('DJ-Slot · '.$title),
+    ];
+    if ($venue !== '') $lines[] = 'LOCATION:'.icsText($venue);
+    array_push($lines,
+        'DESCRIPTION:'.icsText($description),
+        'URL:'.$url,
+        'BEGIN:VALARM',
+        'ACTION:DISPLAY',
+        'TRIGGER:-PT2H',
+        'DESCRIPTION:'.icsText('In zwei Stunden beginnt dein DJ-Slot: '.$title),
+        'END:VALARM',
+        'END:VEVENT',
+        'END:VCALENDAR',
+    );
+    return implode("\r\n", array_map('icsFold', $lines))."\r\n";
+}
+
+function calendarUrl(string $slot): string {
+    return 'calendar.php?slot='.rawurlencode($slot);
 }
 
 // ---- Admin access: statistics and login rate limit ----

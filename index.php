@@ -67,9 +67,9 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         }catch(Throwable $e){if($db->inTransaction())$db->rollBack();}
         if(!$success){flash('error','Dieser DJ-Name oder Slot ist bereits vergeben. Bitte wähle einen anderen Slot oder Namen.');redirectTo('index.php#signup');}
         if($email!==''){
-            if(sendBookingMail($email,manageUrl($token),false,['title'=>$event['title'],'slot'=>$target])){flash('ok','Dein Platz für '.displayDate(substr($target,0,10)).' um '.formatSlot($target).' Uhr ist reserviert. Der persönliche Verwaltungslink wurde an die angegebene Adresse gesendet.');}
-            else{flash('warn','Dein Platz für '.displayDate(substr($target,0,10)).' um '.formatSlot($target).' Uhr ist reserviert, aber der E-Mail-Versand ist fehlgeschlagen. Dein Zugangscode wird einmal hier angezeigt: '.$token);}
-        }else{flash('secret','Dein Platz für '.displayDate(substr($target,0,10)).' um '.formatSlot($target).' Uhr ist reserviert. Bewahre diesen Verwaltungscode sicher auf; er wird nicht erneut angezeigt: '.$token);}
+            if(sendBookingMail($email,manageUrl($token),false,['title'=>$event['title'],'slot'=>$target])){flash('ok','Dein Platz für '.displayDate(substr($target,0,10)).' um '.formatSlot($target).' Uhr ist reserviert. Der persönliche Verwaltungslink wurde an die angegebene Adresse gesendet.',['calendar'=>$target]);}
+            else{flash('warn','Dein Platz für '.displayDate(substr($target,0,10)).' um '.formatSlot($target).' Uhr ist reserviert, aber der E-Mail-Versand ist fehlgeschlagen. Dein Zugangscode wird einmal hier angezeigt: '.$token,['calendar'=>$target]);}
+        }else{flash('secret','Dein Platz für '.displayDate(substr($target,0,10)).' um '.formatSlot($target).' Uhr ist reserviert. Bewahre diesen Verwaltungscode sicher auf; er wird nicht erneut angezeigt: '.$token,['calendar'=>$target]);}
         redirectTo('index.php#signup');
     }
 }
@@ -78,8 +78,7 @@ $slots=slotStarts($event);
 $bookedStmt=$db->query('SELECT slot_start FROM bookings');
 $booked=array_fill_keys(array_column($bookedStmt->fetchAll(),'slot_start'),true);
 $freeCount=0;foreach($slots as $slot)if(!isset($booked[$slot])&&new DateTimeImmutable($slot,appTimezone())>currentTime())$freeCount++;
-$atStart=currentTime()>=new DateTimeImmutable($event['workshop_date'].' '.$event['start_time'],appTimezone());
-$canSignup=!$atStart&&!isPastPurgeDate($event);
+$canSignup=signupOpen($event)&&!isPastPurgeDate($event);
 $percent=count($slots)?(int)(floor(100*($freeCount/count($slots))/10)*10):0;
 $eventEnd=eventEnd($event)->format('H:i');
 ?>
@@ -87,7 +86,7 @@ $eventEnd=eventEnd($event)->format('H:i');
 <main class="wrap">
 <header class="topbar"><a class="brand" href="index.php"><span class="brandmark">D</span><span><?=h(strtoupper($event['title']))?><small>DJ WORKSHOP · OPEN DECKS</small></span></a><a class="admin-link" href="https://www.minmon.de" target="_blank" rel="noopener noreferrer">MINMON KOLLEKTIV ↗</a></header>
 <section class="hero"><div><p class="eyebrow">Vinyl · Plattenspieler · gemeinsames Auflegen</p><h1><?=h($event['claim']?:'Just Vinyl.')?></h1><div class="eventline"><div class="eventbit"><b><?=h(strtoupper(displayDate($event['workshop_date'])))?></b><small>Nächster Workshop</small></div><div class="eventbit"><b><?php if($event['venue_site_url']):?><a class="venue-link" href="<?=h($event['venue_site_url'])?>" target="_blank" rel="noopener noreferrer"><?=h($event['venue']?:'Ort ansehen')?></a><?php else:?><?=h($event['venue']?:'Ort folgt')?><?php endif;?></b><small>Workshop-Ort</small></div></div></div><p class="hero-copy"><?=nl2br(h($event['description']?:'Ein offener Einstieg ins Auflegen: Gemeinsam lernen wir, Lieblingsplatten am Mixer zu verbinden. Bring ein paar Vinyls mit; Vorkenntnisse brauchst du nicht. Du kannst auch einfach zuhören, zuschauen und mit anderen über Musik sprechen.'))?></p></section>
-<?php if($notice):?><div class="notice <?=h($notice['kind'])?>"><?=nl2br(h($notice['message']))?></div><?php endif;?>
+<?php if($notice):?><div class="notice <?=h($notice['kind'])?>"><?=nl2br(h($notice['message']))?><?php if(!empty($notice['calendar'])):?><a class="notice-link" href="<?=h(calendarUrl((string)$notice['calendar']))?>">In den Kalender eintragen ↓</a><?php endif;?></div><?php endif;?>
 <section class="content">
 <div>
 <div class="panel" id="signup">

@@ -9,8 +9,9 @@ Eine eigenständige, datensparsame PHP-Webapp für die Anmeldung zu einem DJ-Wor
 - Buchung mit DJ-Name und optionaler E-Mail-Adresse. Die E-Mail wird nur für den einmaligen Versand verarbeitet und nicht in der App-Datenbank gespeichert.
 - Ohne E-Mail wird ein zufälliger Verwaltungscode einmal angezeigt. Mit E-Mail wird ein persönlicher Verwaltungslink versendet.
 - Eigene Verwaltungsansicht zum Ändern des Slots oder Absagen. Änderungen sind bis zum Beginn des gebuchten Slots möglich.
-- Adminbereich zum Ändern des Workshopplans, Bearbeiten und Absagen einzelner Buchungen, Mailversand-Test und Zurücksetzen der Buchungen.
-- Öffentliche Live-Anzeige (`live.php`) für Beamer oder Monitor an den Decks: aktueller und nächster Slot mit Countdown, berechnet nach der Serverzeit. Nach dem Workshop zeigt sie das Line-up, bis die Buchungen gelöscht werden. Abstrakte Hintergrund-Visuals reagieren über das Mikrofon auf die Musik oder bewegen sich ohne Mikrofon langsam und zufällig; im Adminbereich lassen sie sich abschalten, eines von zehn Motiven wählen oder alle 2 Minuten zufällig wechseln und die Mikrofon-Empfindlichkeit einstellen. Das Mikrofon-Signal wird nur im Browser ausgewertet.
+- Kalenderdatei (`.ics`) für den gebuchten Slot nach der Buchung und in der Verwaltungsansicht, mit Erinnerung zwei Stunden vorher. Sie enthält nur Workshopdaten (Titel, Zeit, Ort), keinen DJ-Namen und keinen Verwaltungslink. So gibt es eine Erinnerung, ohne dass die App Kontaktdaten speichert.
+- Adminbereich zum Ändern des Workshopplans, Bearbeiten und Absagen einzelner Buchungen, Mailversand-Test und Zurücksetzen der Buchungen. Ein druckbarer Ablaufplan (`print.php`) listet alle Slots mit DJ-Namen und Platz für Notizen.
+- Öffentliche Live-Anzeige (`live.php`) für Beamer oder Monitor an den Decks: aktueller und nächster Slot mit Countdown, berechnet nach der Serverzeit. Nach dem Workshop zeigt sie das Line-up, bis die Buchungen gelöscht werden. Abstrakte Hintergrund-Visuals reagieren über das Mikrofon auf die Musik oder bewegen sich ohne Mikrofon langsam und zufällig; im Adminbereich lassen sie sich abschalten, eines von zehn Motiven wählen oder alle 2 Minuten zufällig wechseln und die Mikrofon-Empfindlichkeit einstellen. Das Mikrofon-Signal wird nur im Browser ausgewertet. Die Anzeige hält den Bildschirm wach (Screen Wake Lock, nur über HTTPS), hat einen Vollbild-Knopf (auch Taste F) und blendet den Mauszeiger nach drei Sekunden ohne Bewegung aus.
 - Wählbare Zeitzone des Workshops (Setup und Adminbereich). Buchungsschluss, Live-Anzeige und Löschfristen richten sich nach ihr.
 - SMTP oder PHP `mail()` für Bestätigungen.
 - Buchungen werden sieben Tage nach Ende des letzten Slots gelöscht. Der Admin kann Buchungen zusätzlich sofort zurücksetzen.
@@ -61,6 +62,7 @@ php tests/lib_test.php
 node tests/manage-link.test.mjs
 node tests/live.test.mjs
 node tests/live-visuals.test.mjs
+node tests/live-screen.test.mjs
 node tests/app.test.mjs
 find . -name '*.php' -not -path './vendor/*' -print0 | xargs -0 -n1 php -l -q
 ```
@@ -73,6 +75,8 @@ GitHub Actions führt PHP-Syntaxprüfung und PHP-Tests mit PHP 8.2, 8.3 und 8.4 
 - `index.php` – öffentliche Anmeldung und Buchungsaktionen
 - `manage.php` – dedizierte Verwaltungsansicht für Magic Link und Verwaltungscode
 - `live.php` – öffentliche Live-Anzeige der aktuellen und nächsten Slots
+- `calendar.php` – Kalenderdatei für einen Slot
+- `print.php` – druckbarer Ablaufplan (nur Admin)
 - `admin.php` – Admin-Anmeldung und Workshopverwaltung
 - `lib.php`, `validation.php` – Datenbank, Sitzungen, Sicherheitshelfer und gemeinsame Validierung
 - `cron.php` – tägliche Bereinigung

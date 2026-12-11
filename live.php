@@ -46,5 +46,6 @@ function liveTime(array $slot):string{return h($slot['start']->format('H:i')).'�
 <?php endif;?>
 <?php endif;?>
 </section>
+<button id="live-fullscreen" class="live-fullscreen" type="button" hidden>Vollbild</button>
 <p id="live-visuals-hint" class="live-hint" hidden>Klicken oder eine Taste drücken, um das Mikrofon für die Visuals zu aktivieren.</p>
 </main></body></html>

@@ -2,6 +2,7 @@
 // The device clock is only used to measure elapsed time, never as the source of the current time.
 
 import { readSettings, startVisuals } from './live-visuals.mjs';
+import { hideIdleCursor, keepScreenAwake, setupFullscreen } from './live-screen.mjs';
 
 export const REFRESH_MS = 15000;
 
@@ -90,4 +91,7 @@ if (typeof document !== 'undefined' && document.getElementById('live-board')) {
     hint: document.getElementById('live-visuals-hint'),
     getSettings: () => readSettings(document.getElementById('live-board').dataset),
   });
+  keepScreenAwake({ navigator: window.navigator, document });
+  setupFullscreen({ document, button: document.getElementById('live-fullscreen') });
+  hideIdleCursor({ document, setTimeout: window.setTimeout.bind(window), clearTimeout: window.clearTimeout.bind(window) });
 }
