@@ -2,11 +2,14 @@
 declare(strict_types=1);
 const DJWS_NO_SESSION=true; // public read-only page, polled every 15 s: no session or cookie needed
 require __DIR__.'/lib.php';
+// The live view may use the microphone for its visuals (analysed locally only); every other page keeps it blocked.
+header('Permissions-Policy: camera=(), microphone=(self), geolocation=()');
 // Public projector view: current and next DJ slots, computed from the server clock.
 $event=workshop();
 $now=currentTime();
 $djBySlot=djNamesVisible($event)?array_column(db()->query('SELECT dj_name,slot_start FROM bookings')->fetchAll(),'dj_name','slot_start'):[];
 $board=slotBoard($event,$djBySlot,$now);
+$visuals=liveVisualSettings($config);
 // The client clock only ticks between refreshes; it is re-synced to the server time on every refresh.
 $countdownTo=$board['countdown_to'];
 $remaining=$countdownTo?$countdownTo->getTimestamp()-$now->getTimestamp():null;
@@ -16,9 +19,10 @@ function liveDj(?array $slot):string{return $slot&&$slot['dj']!==null?h($slot['d
 function liveTime(array $slot):string{return h($slot['start']->format('H:i')).'–'.h($slot['end']->format('H:i'));}
 ?>
 <!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="theme-color" content="#101210"><title>Live · <?=h($event['title'])?></title><link rel="stylesheet" href="assets/app.css"><noscript><meta http-equiv="refresh" content="30"></noscript><script type="module" src="assets/live.mjs"></script></head><body class="live-body">
+<canvas id="live-visuals" class="live-visuals" aria-hidden="true" hidden></canvas>
 <main class="live">
 <header class="live-top"><div class="live-title"><span class="brandmark">D</span><div><h2><?=h($event['title'])?></h2><small>LIVE AN DEN DECKS</small></div></div><span class="live-clock" id="live-clock" data-tz="<?=h(appTimezone()->getName())?>"><?=h($now->format('H:i:s'))?></span></header>
-<section id="live-board" class="live-board live-<?=h($board['state'])?>" data-now="<?=h((string)($now->getTimestamp()*1000))?>"<?php if($showCountdown):?> data-countdown-to="<?=h((string)($countdownTo->getTimestamp()*1000))?>"<?php endif;?>>
+<section id="live-board" class="live-board live-<?=h($board['state'])?>" data-visuals="<?=$visuals['enabled']?'1':'0'?>" data-visual-style="<?=h($visuals['style'])?>" data-mic="<?=$visuals['mic']?'1':'0'?>" data-mic-gain="<?=h((string)($visuals['mic_gain']/100))?>" data-now="<?=h((string)($now->getTimestamp()*1000))?>"<?php if($showCountdown):?> data-countdown-to="<?=h((string)($countdownTo->getTimestamp()*1000))?>"<?php endif;?>>
 <?php if($board['state']==='after'):?>
 <div class="live-now"><p class="eyebrow">WORKSHOP BEENDET</p><h1>Danke fürs Auflegen.</h1></div>
 <?php if($board['later']):?><div class="live-lineup"><p class="eyebrow">LINE-UP</p><ol class="live-later"><?php foreach($board['later'] as $slot):?><li><span><?=h($slot['start']->format('H:i'))?></span><?=liveDj($slot)?></li><?php endforeach;?></ol></div><?php endif;?>
@@ -42,4 +46,5 @@ function liveTime(array $slot):string{return h($slot['start']->format('H:i')).'�
 <?php endif;?>
 <?php endif;?>
 </section>
+<p id="live-visuals-hint" class="live-hint" hidden>Klicken oder eine Taste drücken, um das Mikrofon für die Visuals zu aktivieren.</p>
 </main></body></html>

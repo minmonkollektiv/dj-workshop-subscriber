@@ -10,7 +10,7 @@ Eine eigenständige, datensparsame PHP-Webapp für die Anmeldung zu einem DJ-Wor
 - Ohne E-Mail wird ein zufälliger Verwaltungscode einmal angezeigt. Mit E-Mail wird ein persönlicher Verwaltungslink versendet.
 - Eigene Verwaltungsansicht zum Ändern des Slots oder Absagen. Änderungen sind bis zum Beginn des gebuchten Slots möglich.
 - Adminbereich zum Ändern des Workshopplans, Bearbeiten und Absagen einzelner Buchungen, Mailversand-Test und Zurücksetzen der Buchungen.
-- Öffentliche Live-Anzeige (`live.php`) für Beamer oder Monitor an den Decks: aktueller und nächster Slot mit Countdown, berechnet nach der Serverzeit. Nach dem Workshop zeigt sie das Line-up, bis die Buchungen gelöscht werden.
+- Öffentliche Live-Anzeige (`live.php`) für Beamer oder Monitor an den Decks: aktueller und nächster Slot mit Countdown, berechnet nach der Serverzeit. Nach dem Workshop zeigt sie das Line-up, bis die Buchungen gelöscht werden. Abstrakte Hintergrund-Visuals reagieren über das Mikrofon auf die Musik oder bewegen sich ohne Mikrofon langsam und zufällig; im Adminbereich lassen sie sich abschalten und die Mikrofon-Empfindlichkeit einstellen. Das Mikrofon-Signal wird nur im Browser ausgewertet.
 - Wählbare Zeitzone des Workshops (Setup und Adminbereich). Buchungsschluss, Live-Anzeige und Löschfristen richten sich nach ihr.
 - SMTP oder PHP `mail()` für Bestätigungen.
 - Buchungen werden sieben Tage nach Ende des letzten Slots gelöscht. Der Admin kann Buchungen zusätzlich sofort zurücksetzen.
@@ -60,6 +60,8 @@ Lokal ausführen:
 php tests/lib_test.php
 node tests/manage-link.test.mjs
 node tests/live.test.mjs
+node tests/live-visuals.test.mjs
+node tests/app.test.mjs
 find . -name '*.php' -not -path './vendor/*' -print0 | xargs -0 -n1 php -l -q
 ```
 

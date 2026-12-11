@@ -1,6 +1,8 @@
 // Projector view: ticks the clock and countdown between refreshes and re-syncs both to the server time.
 // The device clock is only used to measure elapsed time, never as the source of the current time.
 
+import { readSettings, startVisuals } from './live-visuals.mjs';
+
 export const REFRESH_MS = 15000;
 
 export function formatRemaining(ms) {
@@ -80,5 +82,12 @@ if (typeof document !== 'undefined' && document.getElementById('live-board')) {
     setInterval: window.setInterval.bind(window),
     setTimeout: window.setTimeout.bind(window),
     parse: (html) => new DOMParser().parseFromString(html, 'text/html'),
+  });
+  startVisuals({
+    window,
+    document,
+    canvas: document.getElementById('live-visuals'),
+    hint: document.getElementById('live-visuals-hint'),
+    getSettings: () => readSettings(document.getElementById('live-board').dataset),
   });
 }
