@@ -44,17 +44,25 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
                     'duration_minutes'=>(int)($_POST['duration_minutes']??0),
                     'break_minutes'=>(int)($_POST['break_minutes']??0),
                 ];
-                if($new['title']===''||strlen($new['title'])>120||$new['claim']===''||strlen($new['claim'])>120||strlen($new['description'])>1000||strlen($new['venue'])>160||!validHttpUrl($new['venue_url'])||!validHttpUrl($new['venue_site_url'])||!validSchedule($new['workshop_date'],$new['start_time'],$new['slot_count'],$new['duration_minutes'],$new['break_minutes']))throw new RuntimeException('Bitte prüfe Workshop-Titel, Ort und Slot-Einstellungen.');
+                $bookingCount=(int)$pdo->query('SELECT COUNT(*) FROM bookings')->fetchColumn();
+                // The mode select is disabled (and not submitted) while bookings exist: switching needs a clean start.
+                $mode=(string)($_POST['booking_mode']??$old['booking_mode']);
+                if(!isset(BOOKING_MODES[$mode]))throw new RuntimeException('Bitte wähle einen gültigen Anmeldemodus.');
+                if($mode!==$old['booking_mode']&&$bookingCount>0)throw new RuntimeException('Der Anmeldemodus lässt sich nur ohne Buchungen wechseln. Setze die Buchungen zuerst unter „Manuelles Zurücksetzen“ zurück.');
+                // Lostopf: once a DJ has been drawn the schedule is fixed; its fields are disabled and not submitted.
+                $scheduleLocked=isLottery($old)&&(int)$pdo->query('SELECT COUNT(*) FROM bookings WHERE slot_start IS NOT NULL')->fetchColumn()>0;
+                if($scheduleLocked)foreach(['workshop_date','start_time','slot_count','duration_minutes','break_minutes'] as $k)$new[$k]=$old[$k];
+                if($new['title']===''||strlen($new['title'])>120||$new['claim']===''||strlen($new['claim'])>120||strlen($new['description'])>1000||strlen($new['venue'])>160||!validHttpUrl($new['venue_url'])||!validHttpUrl($new['venue_site_url'])||(!$scheduleLocked&&!validSchedule($new['workshop_date'],$new['start_time'],$new['slot_count'],$new['duration_minutes'],$new['break_minutes'])))throw new RuntimeException('Bitte prüfe Workshop-Titel, Ort und Slot-Einstellungen.');
                 $privacy=['privacy_name'=>trim((string)($_POST['privacy_name']??'')),'privacy_contact'=>trim((string)($_POST['privacy_contact']??''))];
                 if(strlen($privacy['privacy_name'])>160||strlen($privacy['privacy_contact'])>200)throw new RuntimeException('Bitte prüfe die Angaben zur verantwortlichen Stelle.');
                 saveAppConfig($privacy);
                 $proposal=$old;foreach($new as $k=>$v)$proposal[$k]=$v;
                 $newSlots=slotStarts($proposal);
-                $booked=$pdo->query('SELECT id,slot_start FROM bookings ORDER BY slot_start')->fetchAll();
+                $booked=$pdo->query('SELECT id,slot_start FROM bookings WHERE slot_start IS NOT NULL ORDER BY slot_start')->fetchAll();
                 $invalid=array_values(array_filter($booked,fn($b)=>!in_array($b['slot_start'],$newSlots,true)));
                 if($invalid){$_SESSION['schedule_plan']=$new;$pdo->commit();flash('warn','Der vorgeschlagene Zeitplan betrifft '.count($invalid).' Buchung(en). Weise sie im Pruefschritt einem neuen Slot zu oder sage sie dort ab.');redirectTo('admin.php#schedule-review');}
-                $s=$pdo->prepare('UPDATE workshop SET title=?,claim=?,description=?,venue=?,venue_url=?,venue_site_url=?,workshop_date=?,start_time=?,slot_count=?,duration_minutes=?,break_minutes=?,updated_at=NOW() WHERE id=1');
-                $s->execute([$new['title'],$new['claim'],$new['description'],$new['venue'],$new['venue_url'],$new['venue_site_url'],$new['workshop_date'],$new['start_time'],$new['slot_count'],$new['duration_minutes'],$new['break_minutes']]);$pdo->commit();
+                $s=$pdo->prepare('UPDATE workshop SET title=?,claim=?,description=?,venue=?,venue_url=?,venue_site_url=?,workshop_date=?,start_time=?,slot_count=?,duration_minutes=?,break_minutes=?,booking_mode=?,updated_at=NOW() WHERE id=1');
+                $s->execute([$new['title'],$new['claim'],$new['description'],$new['venue'],$new['venue_url'],$new['venue_site_url'],$new['workshop_date'],$new['start_time'],$new['slot_count'],$new['duration_minutes'],$new['break_minutes'],$mode]);$pdo->commit();
                 unset($_SESSION['schedule_plan']);flash('ok','Workshop-Einstellungen gespeichert.');redirectTo('admin.php#workshop');
             }
             if($action==='cancel_schedule_plan'){unset($_SESSION['schedule_plan']);flash('ok','Zeitplanvorschlag verworfen.');redirectTo('admin.php#workshop');}
@@ -75,13 +83,39 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             }
             if($action==='update_booking'){
                 $id=(int)($_POST['booking_id']??0);$name=trim((string)($_POST['dj_name']??''));$target=(string)($_POST['slot_start']??'');
+                if(isLottery(workshop())){
+                    // Lostopf: the admin edits names only; slots come from the draw.
+                    if(!validDjName($name))throw new RuntimeException('Bitte prüfe den DJ-Namen.');
+                    try{$pdo->prepare('UPDATE bookings SET dj_name=?,dj_name_norm=? WHERE id=?')->execute([$name,djNameNorm($name),$id]);}catch(PDOException $e){throw new RuntimeException('Dieser DJ-Name ist bereits auf der Liste.');}
+                    flash('ok','Eintrag aktualisiert.');redirectTo('admin.php#bookings');
+                }
                 if(!validDjName($name)||!in_array($target,slotStarts(),true))throw new RuntimeException('Bitte prüfe DJ-Name und Zielslot.');
                 $s=$pdo->prepare('UPDATE bookings SET dj_name=?,dj_name_norm=?,slot_start=? WHERE id=?');$s->execute([$name,djNameNorm($name),$target,$id]);
                 flash('ok','Buchung aktualisiert.');redirectTo('admin.php#bookings');
             }
             if($action==='delete_booking'){
                 $pdo->prepare('DELETE FROM bookings WHERE id=?')->execute([(int)($_POST['booking_id']??0)]);
-                flash('ok','Buchung abgesagt.');redirectTo('admin.php#bookings');
+                flash('ok',isLottery(workshop())?'Eintrag entfernt.':'Buchung abgesagt.');redirectTo('admin.php#bookings');
+            }
+            if($action==='add_lottery_entry'){
+                // Walk-ins without a phone: the entry gets no usable management code ("Zugang erneuern" can create one).
+                $name=trim((string)($_POST['dj_name']??''));
+                if(!isLottery(workshop()))throw new RuntimeException('Einträge von Hand gibt es nur im Lostopf.');
+                if(!validDjName($name))throw new RuntimeException('Bitte prüfe den DJ-Namen.');
+                try{$pdo->prepare('INSERT INTO bookings(workshop_id,dj_name,dj_name_norm,slot_start,manage_hash,created_at) VALUES(1,?,?,NULL,?,NOW())')->execute([$name,djNameNorm($name),tokenHash(randomToken())]);}
+                catch(PDOException $e){throw new RuntimeException('Dieser DJ-Name ist bereits auf der Liste.');}
+                flash('ok',$name.' ist im Lostopf.');redirectTo('admin.php#bookings');
+            }
+            if($action==='redraw_next'){
+                // "Nicht da": the next DJ leaves the list and a replacement is drawn straight away.
+                $ev=workshop();
+                $s=$pdo->prepare('SELECT * FROM bookings WHERE id=?');$s->execute([(int)($_POST['booking_id']??0)]);$b=$s->fetch();
+                if(!isLottery($ev)||!$b||lotteryStatus($b['slot_start'],$ev,currentTime())!=='next')throw new RuntimeException('Neu ziehen geht nur für den DJ, der als Nächstes dran ist.');
+                $pdo->prepare('DELETE FROM bookings WHERE id=?')->execute([$b['id']]);
+                runLotteryDraw($ev);
+                $s=$pdo->prepare('SELECT dj_name FROM bookings WHERE slot_start=?');$s->execute([$b['slot_start']]);$drawn=$s->fetchColumn();
+                flash('ok',$drawn!==false?$b['dj_name'].' ist raus. Neu gezogen: '.$drawn.'.':$b['dj_name'].' ist raus. Der Lostopf ist leer; der Slot wird gezogen, sobald sich jemand einträgt.');
+                redirectTo('admin.php#bookings');
             }
             if($action==='reissue_token'){
                 if((string)($_POST['verified']??'')!=='yes')throw new RuntimeException('Bitte bestaetige zuerst die persoenliche Pruefung.');
@@ -133,10 +167,14 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
     }
 }
 $event=workshop();
-$bookings=$pdo->query('SELECT * FROM bookings ORDER BY slot_start')->fetchAll();
+if(adminLoggedIn()&&schemaIsCurrent())runLotteryDraw($event);
+$lottery=isLottery($event);
+$bookings=$pdo->query('SELECT * FROM bookings ORDER BY slot_start IS NULL,slot_start,id')->fetchAll();
+$lotto=$lottery?lotterySummary($event,$bookings,currentTime()):null;
+$scheduleLocked=$lottery&&$lotto['drawn']>0;
 $slots=slotStarts($event);
 $schedulePlan=$_SESSION['schedule_plan']??null;$planEvent=null;$planSlots=[];$affectedBookings=[];$occupiedPlan=[];
-if(is_array($schedulePlan)){$planEvent=$event;foreach($schedulePlan as $k=>$v)$planEvent[$k]=$v;$planSlots=slotStarts($planEvent);foreach($bookings as $b){if(!in_array($b['slot_start'],$planSlots,true))$affectedBookings[]=$b;else $occupiedPlan[$b['slot_start']]=true;}}
+if(is_array($schedulePlan)){$planEvent=$event;foreach($schedulePlan as $k=>$v)$planEvent[$k]=$v;$planSlots=slotStarts($planEvent);foreach($bookings as $b){if($b['slot_start']===null)continue;if(!in_array($b['slot_start'],$planSlots,true))$affectedBookings[]=$b;else $occupiedPlan[$b['slot_start']]=true;}}
 $statSince=adminStatsStartDate();$statStmt=$pdo->prepare('SELECT access_day,success_count,failure_count FROM admin_access_stats WHERE access_day>=? ORDER BY access_day DESC');$statStmt->execute([$statSince]);$stats=$statStmt->fetchAll();
 $flashNotice=$notice;
 if(!$flashNotice)$flashNotice=takeFlash();
@@ -159,17 +197,24 @@ if(!$flashNotice)$flashNotice=takeFlash();
 <div class="field"><label>Ort</label><input name="venue" maxlength="160" value="<?=h($event['venue'])?>"></div>
 <div class="field"><label>Kartenlink (optional)</label><input type="url" name="venue_url" value="<?=h($event['venue_url'])?>"></div>
 <div class="field"><label>Webseite des Ortes (optional)</label><input type="url" name="venue_site_url" value="<?=h($event['venue_site_url'])?>"></div>
-<div class="field"><label>Datum</label><input type="date" name="workshop_date" value="<?=h($event['workshop_date'])?>" required></div>
-<div class="field"><label>Startzeit</label><input type="time" name="start_time" value="<?=h(substr($event['start_time'],0,5))?>" required></div>
-<div class="field"><label>Anzahl Slots (max. 100)</label><input type="number" min="1" max="100" name="slot_count" value="<?=h((string)$event['slot_count'])?>" required></div>
-<div class="field"><label>Dauer je Slot (Min.)</label><input type="number" min="10" max="180" step="5" name="duration_minutes" value="<?=h((string)$event['duration_minutes'])?>" required></div>
-<div class="field"><label>Pause zwischen Slots (Min.)</label><input type="number" min="0" max="60" step="5" name="break_minutes" value="<?=h((string)$event['break_minutes'])?>" required></div>
-<div class="full form-actions"><span class="hint">Zeitplan-Änderungen, die gebuchte Slots verschieben, werden blockiert. Verschiebe oder sage diese Buchungen zuerst einzeln ab.</span><button class="button" type="submit">Einstellungen speichern</button></div></form>
+<div class="field"><label>Datum</label><input type="date" name="workshop_date" value="<?=h($event['workshop_date'])?>" required <?=$scheduleLocked?'disabled':''?>></div>
+<div class="field"><label>Startzeit</label><input type="time" name="start_time" value="<?=h(substr($event['start_time'],0,5))?>" required <?=$scheduleLocked?'disabled':''?>></div>
+<div class="field"><label>Anzahl Slots (max. 100)</label><input type="number" min="1" max="100" name="slot_count" value="<?=h((string)$event['slot_count'])?>" required <?=$scheduleLocked?'disabled':''?>></div>
+<div class="field"><label>Dauer je Slot (Min.)</label><input type="number" min="10" max="180" step="5" name="duration_minutes" value="<?=h((string)$event['duration_minutes'])?>" required <?=$scheduleLocked?'disabled':''?>></div>
+<div class="field"><label>Pause zwischen Slots (Min.)</label><input type="number" min="0" max="60" step="5" name="break_minutes" value="<?=h((string)$event['break_minutes'])?>" required <?=$scheduleLocked?'disabled':''?>></div>
+<div class="field"><label for="booking_mode">Anmeldemodus</label><select id="booking_mode" name="booking_mode"<?=$bookings?' disabled':''?>><?php foreach(BOOKING_MODES as $key=>$label):?><option value="<?=h($key)?>" <?=$event['booking_mode']===$key?'selected':''?>><?=h($label)?></option><?php endforeach;?></select><span class="hint"><?=$bookings?'Erst nach Zurücksetzen änderbar: Es gibt bereits Buchungen oder Einträge im Lostopf.':'Slot wählen: DJs buchen eine feste Zeit. Lostopf: DJs tragen sich in eine Liste ein, die Reihenfolge wird am Workshoptag zufällig gezogen.'?></span></div>
+<div class="full form-actions"><span class="hint"><?=$scheduleLocked?'Der Zeitplan ist gesperrt, weil bereits DJs aus dem Lostopf gezogen wurden. Titel, Texte und Ort bleiben änderbar.':'Zeitplan-Änderungen, die gebuchte Slots verschieben, werden blockiert. Verschiebe oder sage diese Buchungen zuerst einzeln ab.'?></span><button class="button" type="submit">Einstellungen speichern</button></div></form>
 <div class="rule"></div><form method="post" class="form-grid"><input type="hidden" name="action" value="save_timezone"><?=csrfField()?>
 <div class="field"><label for="timezone">Zeitzone des Workshops</label><select id="timezone" name="timezone" required><?php foreach(DateTimeZone::listIdentifiers() as $zone):?><option value="<?=h($zone)?>" <?=$zone===appTimezone()->getName()?'selected':''?>><?=h($zone)?></option><?php endforeach;?></select></div>
 <div class="full form-actions"><span class="hint">Gilt für Buchungsschluss, Live-Anzeige und Löschfristen. Datum und Uhrzeiten der Slots bleiben unverändert und gelten als Ortszeit dieser Zeitzone.</span><button class="button secondary" type="submit">Zeitzone speichern</button></div></form></section>
+<?php if($lottery):?>
+<section class="panel" id="bookings"><div class="section-head"><div><p class="eyebrow">TEILNEHMER · LOSTOPF</p><h2>Lostopf verwalten</h2></div><span class="step"><?=h((string)$lotto['pool'])?> IM LOSTOPF</span></div><p class="hint"><?=h((string)$lotto['open'])?> offene Slots · <?=h((string)$lotto['drawn'])?> gezogen<?php if($lotto['chance']!==null):?> · Chance aktuell ca. <?=h((string)$lotto['chance'])?> %<?php endif;?>. Jeder Slot wird automatisch gezogen, sobald der vorherige beginnt; der erste eine Slotlänge plus Pause vor Beginn. Direkt auswählen lässt sich niemand.</p><p><a class="button secondary" href="print.php" target="_blank" rel="noopener noreferrer">Ablaufplan drucken ↗</a></p>
+<form method="post" class="lottery-add"><input type="hidden" name="action" value="add_lottery_entry"><?=csrfField()?><div class="field"><label for="lottery_name">DJ von Hand eintragen <small>(z. B. ohne Handy vor Ort)</small></label><input id="lottery_name" name="dj_name" maxlength="32" required></div><button class="button secondary" type="submit">In den Lostopf</button></form>
+<?php if(!$bookings):?><p class="hint">Noch niemand im Lostopf.</p><?php else:?><div class="booking-list"><?php foreach($bookings as $b):$status=lotteryStatus($b['slot_start'],$event,currentTime());$time=$b['slot_start']!==null?formatSlot($b['slot_start']):'';?><article class="booking-row"><form method="post" class="admin-booking-edit is-name-only"><input type="hidden" name="action" value="update_booking"><?=csrfField()?><input type="hidden" name="booking_id" value="<?=h((string)$b['id'])?>"><div class="field"><label>DJ-Name</label><input name="dj_name" maxlength="32" value="<?=h($b['dj_name'])?>" required></div><button class="button secondary" type="submit">Speichern</button></form><span class="booking-status<?=$status==='next'?' is-next':''?>"><?=h(match($status){'pool'=>'Im Lostopf','next'=>'Als Nächstes · '.$time,'playing'=>'Spielt · '.$time,default=>'Gespielt · '.$time})?></span><?php if($status==='next'):?><form method="post" class="delete-booking" data-confirm="<?=h($b['dj_name'])?> ist nicht da? Der Eintrag wird entfernt und sofort neu gezogen."><input type="hidden" name="action" value="redraw_next"><?=csrfField()?><input type="hidden" name="booking_id" value="<?=h((string)$b['id'])?>"><button class="text-button danger" type="submit">Nicht da – neu ziehen</button></form><?php endif;?><details class="reissue-access"><summary>Zugang erneuern</summary><form method="post" data-confirm="Alten Zugang widerrufen und neuen Code erzeugen?"><input type="hidden" name="action" value="reissue_token"><?=csrfField()?><input type="hidden" name="booking_id" value="<?=h((string)$b['id'])?>"><label class="verify-label"><input type="checkbox" name="verified" value="yes" required> Person persoenlich geprueft</label><button class="text-button" type="submit">Neuen Code erzeugen</button></form></details><form method="post" class="delete-booking" data-confirm="<?=h($b['dj_name'])?> aus dem Lostopf entfernen?"><input type="hidden" name="action" value="delete_booking"><?=csrfField()?><input type="hidden" name="booking_id" value="<?=h((string)$b['id'])?>"><button class="text-button danger" type="submit">Entfernen</button></form></article><?php endforeach;?></div><?php endif;?><div class="rule"></div><h3>Manuelles Zurücksetzen</h3><p class="hint">Löscht alle Buchungen und Verwaltungstokens sofort. Workshop-Einstellungen bleiben erhalten.</p><form method="post" class="reset-form" data-confirm="Alle Buchungen dauerhaft loeschen?"><input type="hidden" name="action" value="reset_bookings"><?=csrfField()?><div class="field"><label>Zur Bestätigung RESET eintippen</label><input name="confirm_reset" required></div><button class="button danger-button" type="submit">Alle Buchungen loeschen</button></form></section>
+<?php else:?>
 <section class="panel" id="bookings"><div class="section-head"><div><p class="eyebrow">TEILNEHMER</p><h2>Buchungen bearbeiten</h2></div><span class="step"><?=count($bookings)?> GEBUCHT</span></div><p><a class="button secondary" href="print.php" target="_blank" rel="noopener noreferrer">Ablaufplan drucken ↗</a></p>
 <?php if(!$bookings):?><p class="hint">Noch keine Buchungen.</p><?php else:?><div class="booking-list"><?php foreach($bookings as $b):?><article class="booking-row"><form method="post" class="admin-booking-edit"><input type="hidden" name="action" value="update_booking"><?=csrfField()?><input type="hidden" name="booking_id" value="<?=h((string)$b['id'])?>"><div class="field"><label>DJ-Name</label><input name="dj_name" maxlength="32" value="<?=h($b['dj_name'])?>" required></div><div class="field"><label>Slot</label><select name="slot_start"><?php foreach($slots as $slot):$isTaken=false;foreach($bookings as $other)if((int)$other['id']!==(int)$b['id']&&$other['slot_start']===$slot)$isTaken=true;if($isTaken)continue;?><option value="<?=h($slot)?>" <?=$slot===$b['slot_start']?'selected':''?>><?=h(displayDate(substr($slot,0,10)))?> · <?=h(formatSlot($slot))?></option><?php endforeach;?></select></div><button class="button secondary" type="submit">Speichern</button></form><details class="reissue-access"><summary>Zugang erneuern</summary><form method="post" data-confirm="Alten Zugang widerrufen und neuen Code erzeugen?"><input type="hidden" name="action" value="reissue_token"><?=csrfField()?><input type="hidden" name="booking_id" value="<?=h((string)$b['id'])?>"><label class="verify-label"><input type="checkbox" name="verified" value="yes" required> Person persoenlich geprueft</label><button class="text-button" type="submit">Neuen Code erzeugen</button></form></details><form method="post" class="delete-booking" data-confirm="Buchung von <?=h($b['dj_name'])?> absagen?"><input type="hidden" name="action" value="delete_booking"><?=csrfField()?><input type="hidden" name="booking_id" value="<?=h((string)$b['id'])?>"><button class="text-button danger" type="submit">Absagen</button></form></article><?php endforeach;?></div><?php endif;?><div class="rule"></div><h3>Manuelles Zurücksetzen</h3><p class="hint">Löscht alle Buchungen und Verwaltungstokens sofort. Workshop-Einstellungen bleiben erhalten.</p><form method="post" class="reset-form" data-confirm="Alle Buchungen dauerhaft loeschen?"><input type="hidden" name="action" value="reset_bookings"><?=csrfField()?><div class="field"><label>Zur Bestätigung RESET eintippen</label><input name="confirm_reset" required></div><button class="button danger-button" type="submit">Alle Buchungen loeschen</button></form></section>
+<?php endif;?>
 <section class="panel" id="live"><div class="section-head"><div><p class="eyebrow">BEAMER AN DEN DECKS</p><h2>Live-Anzeige</h2></div></div>
 <p class="hint">Öffentliche Ansicht für Beamer oder Monitor an den Decks: aktueller und nächster Slot nach Serverzeit.</p><p><a class="button secondary" href="live.php" target="_blank" rel="noopener noreferrer">Live-Anzeige in neuem Tab öffnen ↗</a></p>
 <?php $liveVisuals=liveVisualSettings($config);?><form method="post" class="form-grid"><input type="hidden" name="action" value="save_live_visuals"><?=csrfField()?>

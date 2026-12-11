@@ -3,6 +3,8 @@ declare(strict_types=1);
 require __DIR__.'/lib.php';
 $event=workshop();
 $db=db();
+runLotteryDraw($event);
+$lottery=isLottery($event);
 $notice=takeFlash();
 $session=$_SESSION['manage_booking']??null;
 $currentBooking=null;
@@ -18,29 +20,50 @@ if($currentBooking&&isPastPurgeDate($event)){
 }
 $slots=slotStarts($event);
 $bookingRows=$db->query('SELECT dj_name,slot_start FROM bookings ORDER BY dj_name')->fetchAll();
-$booked=array_fill_keys(array_column($bookingRows,'slot_start'),true);
-$djNames=publicDjNames($event,$bookingRows);
-$canManage=$currentBooking&&currentTime()<new DateTimeImmutable($currentBooking['slot_start'],appTimezone());
+$booked=array_fill_keys(array_filter(array_column($bookingRows,'slot_start'),'is_string'),true);
+// The Lostopf keeps its list private (only the count is public), so the name is typed instead of picked.
+$djNames=$lottery?[]:publicDjNames($event,$bookingRows);
+$canManage=$currentBooking&&$currentBooking['slot_start']!==null&&currentTime()<new DateTimeImmutable($currentBooking['slot_start'],appTimezone());
+$lotteryState=null;
+if($lottery&&$currentBooking){
+    $now=currentTime();
+    $lotto=lotterySummary($event,$bookingRows,$now);
+    $status=lotteryStatus($currentBooking['slot_start'],$event,$now);
+    $slotTime=$currentBooking['slot_start']!==null?formatSlot($currentBooking['slot_start']):'';
+    $lotteryState=match($status){
+        'pool'=>$lotto['accepting']?['Im Lostopf','Chance aktuell ca. '.$lotto['chance'].' % · '.$lotto['open'].' offene Slots, '.$lotto['pool'].' auf der Liste. Der nächste Slot wird gezogen, sobald der vorherige beginnt.']:['Nicht gezogen','Alle Slots sind vergeben. Danke fürs Mitmachen!'],
+        'next'=>['Als Nächstes dran · '.$slotTime.' Uhr','Du wurdest gezogen. Sei rechtzeitig an den Decks.'],
+        'playing'=>['Jetzt an den Decks','Dein Slot läuft seit '.$slotTime.' Uhr.'],
+        default=>['Gespielt · '.$slotTime.' Uhr','Danke fürs Auflegen!'],
+    };
+    $canWithdraw=$status==='pool'&&!isPastPurgeDate($event);
+}
 ?>
 <!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#222"><title>Buchung verwalten · <?=h($event['title'])?></title><link rel="stylesheet" href="assets/app.css"><script defer src="assets/app.js"></script><script type="module" src="assets/manage-link.mjs"></script></head><body>
 <main class="wrap">
 <header class="topbar"><a class="brand" href="index.php"><span class="brandmark">D</span><span><?=h(strtoupper($event['title']))?><small>BUCHUNG VERWALTEN</small></span></a><a class="admin-link" href="index.php">ZUM WORKSHOP ↗</a></header>
-<section class="manage-hero"><p class="eyebrow">DEIN PERSÖNLICHER ZUGANG</p><h1>Buchung<br><em>verwalten.</em></h1><p>Hier kannst du deinen Slot ändern oder absagen. Änderungen sind bis zum Beginn des gebuchten Slots möglich.</p></section>
+<section class="manage-hero"><p class="eyebrow">DEIN PERSÖNLICHER ZUGANG</p><h1>Buchung<br><em>verwalten.</em></h1><p><?=$lottery?'Hier siehst du, ob du gezogen wurdest, und kannst dich abmelden, solange du noch im Lostopf bist.':'Hier kannst du deinen Slot ändern oder absagen. Änderungen sind bis zum Beginn des gebuchten Slots möglich.'?></p></section>
 <?php if($notice):?><div class="notice <?=h($notice['kind'])?>"><?=nl2br(h($notice['message']))?></div><?php endif;?>
 <?php if(isset($_GET['invalid'])):?><div class="notice error">Der Link konnte nicht bestätigt werden. Er ist möglicherweise ungültig oder abgelaufen. Nutze deinen Verwaltungscode, um die Buchung zu öffnen.</div><?php endif;?>
 <section class="panel manage-panel">
 <?php if($currentBooking):?>
-<div class="section-head"><div><h2>Dein gebuchter Slot</h2><p>Du bist mit deinem persönlichen Verwaltungslink angemeldet.</p></div><span class="step">ZUGANG BESTÄTIGT</span></div>
+<div class="section-head"><div><h2><?=$lottery?'Dein Platz im Lostopf':'Dein gebuchter Slot'?></h2><p>Du bist mit deinem persönlichen Verwaltungslink angemeldet.</p></div><span class="step">ZUGANG BESTÄTIGT</span></div>
+<?php if($lottery):?>
+<div class="booking-summary"><strong><?=h($currentBooking['dj_name'])?></strong><span><?=h($lotteryState[0])?></span></div>
+<p class="hint lottery-status"><?=h($lotteryState[1])?></p>
+<?php if($canWithdraw):?><form method="post" action="index.php" class="cancel-form" data-confirm="Wirklich aus dem Lostopf abmelden?"><input type="hidden" name="action" value="cancel"><?=csrfField()?><button class="text-button danger" type="submit">Aus dem Lostopf abmelden</button></form><?php endif;?>
+<?php else:?>
 <div class="booking-summary"><strong><?=h($currentBooking['dj_name'])?></strong><span><?=h(displayDate(substr($currentBooking['slot_start'],0,10)))?> · <?=h(formatSlot($currentBooking['slot_start']))?> Uhr</span></div>
 <p class="calendar-line"><a class="manage-link" href="<?=h(calendarUrl($currentBooking['slot_start']))?>">In den Kalender eintragen ↓</a><span class="hint">Mit Erinnerung zwei Stunden vorher. Nach einer Slot-Änderung neu eintragen.</span></p>
 <?php if($canManage):?>
 <form method="post" action="index.php" class="inline-form"><input type="hidden" name="action" value="move"><?=csrfField()?><label for="slot_change">Neuen freien Slot wählen</label><select name="slot_start" id="slot_change" required><?php foreach($slots as $slot):if(isset($booked[$slot])&&$slot!==$currentBooking['slot_start'])continue;if(new DateTimeImmutable($slot,appTimezone())<=currentTime())continue;?><option value="<?=h($slot)?>" <?=$slot===$currentBooking['slot_start']?'selected':''?>><?=h(displayDate(substr($slot,0,10)))?> · <?=h(formatSlot($slot))?> Uhr</option><?php endforeach;?></select><button class="button secondary" type="submit">Slot ändern</button></form>
 <form method="post" action="index.php" class="cancel-form" data-confirm="Buchung wirklich absagen?"><input type="hidden" name="action" value="cancel"><?=csrfField()?><button class="text-button danger" type="submit">Buchung absagen</button></form>
 <?php else:?><p class="hint">Änderungen sind nur bis zum Beginn des gebuchten Slots möglich.</p><?php endif;?>
+<?php endif;?>
 <?php else:?>
 <div class="section-head"><div><h2>Mit Verwaltungscode öffnen</h2><p>Gib den DJ-Namen und den Code ein, der dir nach der Buchung angezeigt wurde.</p></div><span class="step">VERWALTEN</span></div>
 <form method="post" action="index.php" class="form-grid"><input type="hidden" name="action" value="lookup"><?=csrfField()?>
-<div class="field"><label for="lookup_name">DJ-Name</label><select id="lookup_name" name="dj_name" required><option value="">DJ auswählen</option><?php foreach($djNames as $djName):?><option value="<?=h($djName)?>"><?=h($djName)?></option><?php endforeach;?></select></div>
+<div class="field"><label for="lookup_name">DJ-Name</label><?php if($lottery):?><input id="lookup_name" name="dj_name" maxlength="32" autocomplete="nickname" required><?php else:?><select id="lookup_name" name="dj_name" required><option value="">DJ auswählen</option><?php foreach($djNames as $djName):?><option value="<?=h($djName)?>"><?=h($djName)?></option><?php endforeach;?></select><?php endif;?></div>
 <div class="field"><label for="manage_code">Verwaltungscode</label><input id="manage_code" name="manage_code" autocomplete="one-time-code" required></div>
 <div class="full form-actions"><span class="hint">Der Code gibt Zugriff auf die Buchung. Teile ihn nicht weiter.</span><button class="button secondary" type="submit">Buchung öffnen</button></div></form>
 <?php endif;?>

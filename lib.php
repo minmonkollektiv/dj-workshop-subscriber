@@ -43,23 +43,30 @@ function db(): PDO {
     return $p;
 }
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 function schemaIsCurrent(): bool {
     global $config;
     return (int) ($config['schema_version'] ?? 1) >= SCHEMA_VERSION;
 }
 
-function schemaMigrations(array $columns): array {
+/**
+ * DDL to bring an older install up to date. $columns: the workshop table's columns;
+ * $slotStartNullable: whether bookings.slot_start already allows NULL (lottery entries not drawn yet).
+ */
+function schemaMigrations(array $columns, bool $slotStartNullable = true): array {
     $m = [];
     if (!in_array('claim', $columns, true)) $m[] = "ALTER TABLE workshop ADD COLUMN claim VARCHAR(120) NOT NULL DEFAULT 'Just Vinyl.' AFTER title";
     if (!in_array('venue_site_url', $columns, true)) $m[] = "ALTER TABLE workshop ADD COLUMN venue_site_url VARCHAR(500) NOT NULL DEFAULT '' AFTER venue_url";
+    if (!in_array('booking_mode', $columns, true)) $m[] = "ALTER TABLE workshop ADD COLUMN booking_mode VARCHAR(10) NOT NULL DEFAULT 'slots' AFTER break_minutes";
+    if (!$slotStartNullable) $m[] = 'ALTER TABLE bookings MODIFY slot_start DATETIME NULL';
     return $m;
 }
 
 function migrateSchema(PDO $p): void {
     $columns = array_column($p->query('SHOW COLUMNS FROM workshop')->fetchAll(PDO::FETCH_ASSOC), 'Field');
-    foreach (schemaMigrations($columns) as $sql) {
+    $slotStart = $p->query("SHOW COLUMNS FROM bookings LIKE 'slot_start'")->fetch(PDO::FETCH_ASSOC);
+    foreach (schemaMigrations($columns, ($slotStart['Null'] ?? 'YES') === 'YES') as $sql) {
         try {
             $p->exec($sql);
         } catch (PDOException $e) {
@@ -113,7 +120,7 @@ function workshop(): array {
 }
 
 function withWorkshopDefaults(array $r): array {
-    return $r + ['claim' => 'Just Vinyl.', 'venue_site_url' => ''];
+    return $r + ['claim' => 'Just Vinyl.', 'venue_site_url' => '', 'booking_mode' => 'slots'];
 }
 
 function slotStarts(?array $e = null): array {
@@ -264,6 +271,124 @@ function formatRemaining(int $seconds): string {
     return $h > 0 ? sprintf('%d:%02d:%02d', $h, $m, $s) : sprintf('%02d:%02d', $m, $s);
 }
 
+// ---- Lottery mode ("Lostopf") ----
+
+/** Booking modes; the admin can only switch while there are no bookings or applications. */
+const BOOKING_MODES = ['slots' => 'Slot wählen (Standard)', 'lottery' => 'Lostopf – zufällige Reihenfolge'];
+
+function isLottery(array $event): bool {
+    return ($event['booking_mode'] ?? 'slots') === 'lottery';
+}
+
+/**
+ * The slot whose DJ is drawn at $now, or null. Each slot is drawn while the previous one runs,
+ * so "next" is always known one set ahead; the first slot is drawn one slot length plus break
+ * before the workshop starts.
+ */
+function lotteryDrawSlot(array $event, DateTimeImmutable $now): ?string {
+    $tz = appTimezone();
+    $cycle = (int) $event['duration_minutes'] + (int) $event['break_minutes'];
+    $drawFrom = null;
+    foreach (slotStarts($event) as $slot) {
+        $start = new DateTimeImmutable($slot, $tz);
+        $drawFrom ??= $start->modify('-'.$cycle.' minutes');
+        if ($now >= $drawFrom && $now < $start) return $slot;
+        $drawFrom = $start;
+    }
+    return null;
+}
+
+/**
+ * Slots due for a draw at $now: a running slot without a DJ (catch-up, e.g. when no page was loaded
+ * during its draw window) and the slot whose regular draw window is open.
+ */
+function lotteryDueSlots(array $event, DateTimeImmutable $now): array {
+    $tz = appTimezone();
+    $due = [];
+    foreach (slotStarts($event) as $slot) {
+        $start = new DateTimeImmutable($slot, $tz);
+        if ($start <= $now && $now < $start->modify('+'.(int) $event['duration_minutes'].' minutes')) $due[] = $slot;
+    }
+    $next = lotteryDrawSlot($event, $now);
+    if ($next !== null) $due[] = $next;
+    return $due;
+}
+
+/** Slots that can still get a DJ from the pool: nobody drawn for them and not over yet (running slots catch up). */
+function lotteryOpenSlots(array $event, array $drawnSlots, DateTimeImmutable $now): int {
+    $tz = appTimezone();
+    $open = 0;
+    foreach (slotStarts($event) as $slot) {
+        $end = (new DateTimeImmutable($slot, $tz))->modify('+'.(int) $event['duration_minutes'].' minutes');
+        if (!in_array($slot, $drawnSlots, true) && $now < $end) $open++;
+    }
+    return $open;
+}
+
+/** Chance in percent for one DJ in a pool of $poolSize to get one of $openSlots; null without a pool. */
+function lotteryChance(int $openSlots, int $poolSize): ?int {
+    if ($poolSize < 1) return null;
+    return (int) min(100, round(100 * $openSlots / $poolSize));
+}
+
+/** 'pool' (not drawn yet), 'next' (drawn, slot not started), 'playing' or 'played'. */
+function lotteryStatus(?string $slotStart, array $event, DateTimeImmutable $now): string {
+    if ($slotStart === null) return 'pool';
+    $start = new DateTimeImmutable($slotStart, appTimezone());
+    if ($now < $start) return 'next';
+    return $now < $start->modify('+'.(int) $event['duration_minutes'].' minutes') ? 'playing' : 'played';
+}
+
+/** Picks one id at random; $random is injectable for tests and defaults to the CSPRNG random_int(). */
+function lotteryPick(array $ids, ?callable $random = null): ?int {
+    if (!$ids) return null;
+    $ids = array_values($ids);
+    return (int) $ids[($random ?? 'random_int')(0, count($ids) - 1)];
+}
+
+/**
+ * Draws DJs for the slots that are due (see lotteryDueSlots): the running slot first if it has nobody,
+ * then the next one. Runs on ordinary page requests (the live view polls every 15 s), so no cron job is
+ * needed. The workshop row lock keeps simultaneous requests from drawing twice.
+ */
+function runLotteryDraw(array $event, ?DateTimeImmutable $now = null): void {
+    if (!isLottery($event)) return;
+    $due = lotteryDueSlots($event, $now ?? currentTime());
+    if (!$due) return;
+    $p = db();
+    $taken = $p->prepare('SELECT COUNT(*) FROM bookings WHERE slot_start=?');
+    $empty = array_values(array_filter($due, function (string $slot) use ($taken) {
+        $taken->execute([$slot]);
+        return (int) $taken->fetchColumn() === 0;
+    }));
+    if (!$empty) return;
+    if ((int) $p->query('SELECT COUNT(*) FROM bookings WHERE slot_start IS NULL')->fetchColumn() === 0) return;
+    $p->beginTransaction();
+    try {
+        $p->query('SELECT id FROM workshop WHERE id=1 FOR UPDATE')->fetch();
+        $draw = $p->prepare('UPDATE bookings SET slot_start=? WHERE id=? AND slot_start IS NULL');
+        foreach ($empty as $slot) {
+            $taken->execute([$slot]);
+            if ((int) $taken->fetchColumn() > 0) continue;
+            $id = lotteryPick($p->query('SELECT id FROM bookings WHERE slot_start IS NULL')->fetchAll(PDO::FETCH_COLUMN));
+            if ($id === null) break;
+            $draw->execute([$slot, $id]);
+        }
+        $p->commit();
+    } catch (Throwable $e) {
+        if ($p->inTransaction()) $p->rollBack();
+        throw $e;
+    }
+}
+
+/** Pool size, open slots and chance for the public page, the manage page and the admin panel. */
+function lotterySummary(array $event, array $bookingRows, DateTimeImmutable $now): array {
+    $drawn = array_values(array_filter(array_column($bookingRows, 'slot_start'), fn ($v) => $v !== null));
+    $pool = count($bookingRows) - count($drawn);
+    $open = lotteryOpenSlots($event, $drawn, $now);
+    return ['pool' => $pool, 'open' => $open, 'drawn' => count($drawn), 'chance' => lotteryChance($open, $pool), 'accepting' => $open > 0];
+}
+
 // ---- Calendar file for a booked slot ----
 
 /** Escapes a TEXT value for iCalendar (RFC 5545, 3.3.11). */
@@ -374,12 +499,18 @@ function sendBookingMail(string $to, string $url, bool $test = false, ?array $bo
         $body = "Dies ist eine Testmail. Der E-Mail-Versand ist erreichbar.\r\n\r\n" . $fromName;
     } else {
         $details = '';
-        if ($bookingInfo && isset($bookingInfo['slot'])) {
+        $intro = 'Dein Platz ist reserviert.';
+        if ($bookingInfo && !empty($bookingInfo['lottery'])) {
+            $intro = 'Du bist im Lostopf.';
+            $details = "Workshop: " . (string) ($bookingInfo['title'] ?? 'DJ Workshop') . "\r\n";
+            $details .= "Datum: " . displayDate((string) $bookingInfo['date']) . "\r\n";
+            $details .= "Die Reihenfolge wird am Workshoptag zufaellig gezogen. Ueber deinen Link siehst du, ob du als Naechstes dran bist.\r\n\r\n";
+        } elseif ($bookingInfo && isset($bookingInfo['slot'])) {
             $details = "Workshop: " . (string) ($bookingInfo['title'] ?? 'DJ Workshop') . "\r\n";
             $details .= "Datum: " . displayDate(substr((string) $bookingInfo['slot'], 0, 10)) . "\r\n";
             $details .= "Slot: " . formatSlot((string) $bookingInfo['slot']) . " Uhr\r\n\r\n";
         }
-        $body = "Hallo,\r\n\r\nDein Platz ist reserviert.\r\n" . $details;
+        $body = "Hallo,\r\n\r\n" . $intro . "\r\n" . $details;
         $body .= "Ueber diesen persoenlichen Link kannst du deine Buchung aendern oder absagen:\r\n\r\n";
         $body .= $url . "\r\n\r\nDer Link ist bis sieben Tage nach Ende des Workshops gueltig. Bitte behandle ihn wie einen Schluessel.\r\n\r\n" . $fromName;
     }

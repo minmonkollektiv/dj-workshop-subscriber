@@ -56,12 +56,17 @@ $dbSource = implode('', array_slice(file($dbFunction->getFileName()), $dbFunctio
 check(stripos($dbSource, 'ALTER') === false, 'db() does not run ALTER TABLE on every request');
 check(stripos($dbSource, 'SHOW COLUMNS') === false, 'db() does not inspect columns on every request');
 
-$currentColumns = ['id', 'title', 'claim', 'description', 'venue', 'venue_url', 'venue_site_url', 'workshop_date'];
+$currentColumns = ['id', 'title', 'claim', 'description', 'venue', 'venue_url', 'venue_site_url', 'workshop_date', 'booking_mode'];
 check(schemaMigrations($currentColumns) === [], 'current schema needs no migration');
-$legacyMigrations = schemaMigrations(['id', 'title', 'description', 'venue', 'venue_url', 'workshop_date']);
+$legacyMigrations = schemaMigrations(['id', 'title', 'description', 'venue', 'venue_url', 'workshop_date', 'booking_mode']);
 check(count($legacyMigrations) === 2, 'legacy schema gets both missing columns');
 check(str_contains($legacyMigrations[0], 'ADD COLUMN claim') && str_contains($legacyMigrations[1], 'ADD COLUMN venue_site_url'), 'migrations add claim and venue_site_url');
-check(count(schemaMigrations(['id', 'title', 'claim', 'venue_url'])) === 1, 'only missing columns are migrated');
+check(count(schemaMigrations(['id', 'title', 'claim', 'venue_url', 'booking_mode'])) === 1, 'only missing columns are migrated');
+check(schemaMigrations(array_diff($currentColumns, ['booking_mode'])) === ["ALTER TABLE workshop ADD COLUMN booking_mode VARCHAR(10) NOT NULL DEFAULT 'slots' AFTER break_minutes"], 'version 3 adds the booking mode with slots as default');
+check(schemaMigrations($currentColumns, false) === ['ALTER TABLE bookings MODIFY slot_start DATETIME NULL'], 'version 3 lets lottery entries wait without a slot');
+check(SCHEMA_VERSION === 3 && str_contains(file_get_contents(__DIR__ . '/../setup.php'), "'schema_version'=>3,"), 'setup writes the current schema version');
+$setupSource = file_get_contents(__DIR__ . '/../setup.php');
+check(str_contains($setupSource, 'slot_start DATETIME NULL') && str_contains($setupSource, "booking_mode VARCHAR(10) NOT NULL DEFAULT 'slots'"), 'fresh installs get the lottery-ready schema');
 
 check(!schemaIsCurrent(), 'install without stored schema version is treated as outdated');
 $GLOBALS['config']['schema_version'] = SCHEMA_VERSION;
@@ -142,6 +147,40 @@ check(signupOpen($liveEvent, $at('10:15:00')), 'signup stays open after the firs
 check(signupOpen($liveEvent, $at('11:59:00')), 'signup is open until the last slot starts');
 check(!signupOpen($liveEvent, $at('12:00:00')), 'signup closes when the last slot starts');
 check(!signupOpen($liveEvent, $at('12:45:00')), 'signup is closed after the workshop');
+
+// Lottery mode ("Lostopf"). Slots of $liveEvent: 10:00, 10:40, 11:20, 12:00 (30 min + 10 min break).
+check(!isLottery(withWorkshopDefaults([])) && isLottery(['booking_mode' => 'lottery']), 'booking mode defaults to picking a slot');
+check(array_keys(BOOKING_MODES) === ['slots', 'lottery'], 'two booking modes, slots first');
+check(lotteryDrawSlot($liveEvent, $at('09:19:00')) === null, 'nothing is drawn earlier than one cycle before the start');
+check(lotteryDrawSlot($liveEvent, $at('09:20:00')) === '2027-01-03 10:00:00', 'the first slot is drawn one slot length plus break before the start');
+check(lotteryDrawSlot($liveEvent, $at('09:59:59')) === '2027-01-03 10:00:00', 'the first slot can be drawn until it starts');
+check(lotteryDrawSlot($liveEvent, $at('10:00:00')) === '2027-01-03 10:40:00', 'when a slot starts, the next one is drawn');
+check(lotteryDrawSlot($liveEvent, $at('11:59:00')) === '2027-01-03 12:00:00', 'the last slot is drawn while the one before runs');
+check(lotteryDrawSlot($liveEvent, $at('12:00:00')) === null, 'nothing is drawn once the last slot started');
+check(lotteryOpenSlots($liveEvent, ['2027-01-03 10:00:00'], $at('09:30:00')) === 3, 'drawn slots are not open any more');
+check(lotteryOpenSlots($liveEvent, ['2027-01-03 10:00:00', '2027-01-03 10:40:00'], $at('10:05:00')) === 2, 'during the workshop only slots still to be drawn count');
+check(lotteryOpenSlots($liveEvent, [], $at('11:30:00')) === 2, 'a running slot without a DJ is still open for the catch-up draw');
+check(lotteryOpenSlots($liveEvent, [], $at('11:55:00')) === 1, 'a slot that is over is not open any more');
+check(lotteryDueSlots($liveEvent, $at('09:30:00')) === ['2027-01-03 10:00:00'], 'before the start only the first slot is due');
+check(lotteryDueSlots($liveEvent, $at('10:05:00')) === ['2027-01-03 10:00:00', '2027-01-03 10:40:00'], 'a running slot is due for catch-up before the next one');
+check(lotteryDueSlots($liveEvent, $at('10:35:00')) === ['2027-01-03 10:40:00'], 'during a break only the next slot is due');
+check(lotteryDueSlots($liveEvent, $at('12:10:00')) === ['2027-01-03 12:00:00'] && lotteryDueSlots($liveEvent, $at('12:30:00')) === [], 'nothing is due after the last slot');
+check(lotteryChance(8, 12) === 67 && lotteryChance(3, 12) === 25, 'chance is open slots divided by the pool, rounded');
+check(lotteryChance(8, 4) === 100 && lotteryChance(0, 5) === 0, 'chance is capped at 100 % and reaches 0 % when all slots are drawn');
+check(lotteryChance(3, 0) === null, 'no chance without a pool');
+check(lotteryStatus(null, $liveEvent, $at('10:30:00')) === 'pool', 'entries without a slot are in the pool');
+check(lotteryStatus('2027-01-03 10:40:00', $liveEvent, $at('10:30:00')) === 'next', 'a drawn DJ is next until the slot starts');
+check(lotteryStatus('2027-01-03 10:40:00', $liveEvent, $at('10:45:00')) === 'playing', 'a drawn DJ is playing during the slot');
+check(lotteryStatus('2027-01-03 10:40:00', $liveEvent, $at('11:10:00')) === 'played', 'a drawn DJ has played after the slot');
+check(lotteryPick([]) === null, 'an empty pool picks nobody');
+check(lotteryPick([4, 9, 15], fn (int $min, int $max) => $max) === 15 && lotteryPick(['4', '9'], fn (int $min, int $max) => $min) === 4, 'the pick uses the random index over the whole pool');
+$picks = [];
+for ($i = 0; $i < 200; $i++) $picks[lotteryPick([1, 2, 3])] = true;
+check(count($picks) === 3, 'the default random pick reaches every entry');
+$summary = lotterySummary($liveEvent, [['slot_start' => '2027-01-03 10:00:00'], ['slot_start' => null], ['slot_start' => null], ['slot_start' => null]], $at('09:30:00'));
+check($summary === ['pool' => 3, 'open' => 3, 'drawn' => 1, 'chance' => 100, 'accepting' => true], 'summary counts pool, open slots and chance');
+$closedSummary = lotterySummary($liveEvent, [['slot_start' => '2027-01-03 12:00:00'], ['slot_start' => null]], $at('11:55:00'));
+check(!$closedSummary['accepting'] && $closedSummary['chance'] === 0, 'applications close once the last slot is drawn');
 
 // Calendar file for a booked slot.
 check(icsText("a;b,c\\d\ne") === 'a\;b\,c\\\\d\ne', 'calendar text escapes semicolons, commas, backslashes and line breaks');

@@ -5,7 +5,7 @@ require __DIR__.'/lib.php';
 // Calendar file (.ics) for a slot, so participants get a reminder without the app storing any contact data.
 $event=workshop();
 $slot=(string)($_GET['slot']??'');
-if(!in_array($slot,slotStarts($event),true)||isPastPurgeDate($event)){
+if(isLottery($event)||!in_array($slot,slotStarts($event),true)||isPastPurgeDate($event)){
     http_response_code(404);header('Content-Type: text/plain; charset=utf-8');exit('Termin nicht gefunden.');
 }
 header('Content-Type: text/calendar; charset=utf-8');

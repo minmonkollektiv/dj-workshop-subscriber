@@ -7,7 +7,11 @@ header('Permissions-Policy: camera=(), microphone=(self), geolocation=()');
 // Public projector view: current and next DJ slots, computed from the server clock.
 $event=workshop();
 $now=currentTime();
-$djBySlot=djNamesVisible($event)?array_column(db()->query('SELECT dj_name,slot_start FROM bookings')->fetchAll(),'dj_name','slot_start'):[];
+runLotteryDraw($event,$now);
+$lottery=isLottery($event);
+$djBySlot=djNamesVisible($event)?array_column(db()->query('SELECT dj_name,slot_start FROM bookings WHERE slot_start IS NOT NULL')->fetchAll(),'dj_name','slot_start'):[];
+// Lostopf: later slots are not known yet, so the board shows how many DJs are still in the pool instead.
+$poolSize=$lottery?(int)db()->query('SELECT COUNT(*) FROM bookings WHERE slot_start IS NULL')->fetchColumn():0;
 $board=slotBoard($event,$djBySlot,$now);
 $visuals=liveVisualSettings($config);
 // The client clock only ticks between refreshes; it is re-synced to the server time on every refresh.
@@ -15,7 +19,7 @@ $countdownTo=$board['countdown_to'];
 $remaining=$countdownTo?$countdownTo->getTimestamp()-$now->getTimestamp():null;
 $showCountdown=$remaining!==null&&$remaining<=86400;
 $countdown=fn(string $word):string=>$showCountdown?' · '.$word.' <span data-countdown>'.h(formatRemaining($remaining)).'</span>':'';
-function liveDj(?array $slot):string{return $slot&&$slot['dj']!==null?h($slot['dj']):'<span class="live-open">Offener Slot</span>';}
+function liveDj(?array $slot,bool $drawPending=false):string{return $slot&&$slot['dj']!==null?h($slot['dj']):'<span class="live-open">'.($drawPending?'Wird ausgelost':'Offener Slot').'</span>';}
 function liveTime(array $slot):string{return h($slot['start']->format('H:i')).'–'.h($slot['end']->format('H:i'));}
 ?>
 <!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="theme-color" content="#101210"><title>Live · <?=h($event['title'])?></title><link rel="stylesheet" href="assets/app.css"><noscript><meta http-equiv="refresh" content="30"></noscript><script type="module" src="assets/live.mjs"></script></head><body class="live-body">
@@ -37,11 +41,13 @@ function liveTime(array $slot):string{return h($slot['start']->format('H:i')).'�
 <?php endif;?>
 </div>
 <?php if($board['next']):?>
-<div class="live-next"><p class="eyebrow">ALS NÄCHSTES</p><h2><?=liveDj($board['next'])?></h2><p class="live-meta"><?=liveTime($board['next'])?> Uhr</p></div>
+<div class="live-next"><p class="eyebrow">ALS NÄCHSTES</p><h2><?=liveDj($board['next'],$lottery&&$poolSize>0)?></h2><p class="live-meta"><?=liveTime($board['next'])?> Uhr</p></div>
 <?php else:?>
 <div class="live-next"><p class="eyebrow">DANACH</p><h2>Ende des Workshops</h2><p class="live-meta"><?=h($board['current']['end']->format('H:i'))?> Uhr</p></div>
 <?php endif;?>
-<?php if($board['later']):?>
+<?php if($lottery):?>
+<p class="live-pool"><?=$poolSize===1?'Noch 1 DJ im Lostopf':'Noch '.h((string)$poolSize).' DJs im Lostopf'?></p>
+<?php elseif($board['later']):?>
 <ol class="live-later"><?php foreach($board['later'] as $slot):?><li><span><?=h($slot['start']->format('H:i'))?></span><?=liveDj($slot)?></li><?php endforeach;?></ol>
 <?php endif;?>
 <?php endif;?>
