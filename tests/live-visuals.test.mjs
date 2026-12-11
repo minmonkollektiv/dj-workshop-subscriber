@@ -1,8 +1,28 @@
 import assert from 'node:assert/strict';
-import { readSettings, spectrumLevels, smooth, driftLevel, createLevelSource, SCENES } from '../assets/live-visuals.mjs';
+import { readSettings, spectrumLevels, smooth, driftLevel, createLevelSource, createStylePicker, ROTATE_MS, SCENES } from '../assets/live-visuals.mjs';
 
-assert.deepEqual(readSettings({ visuals: '1', visualStyle: 'grooves', mic: '1', micGain: '1.5' }), { enabled: true, mic: true, gain: 1.5, style: 'grooves' }, 'settings are read from the board');
-assert.deepEqual(readSettings({ visuals: '0', mic: '0', micGain: 'x' }), { enabled: false, mic: false, gain: 1, style: 'nebula' }, 'invalid gain falls back to 100 %, missing style to Nebel');
+assert.deepEqual(readSettings({ visuals: '1', visualStyle: 'grooves', visualRotate: '1', mic: '1', micGain: '1.5' }), { enabled: true, mic: true, gain: 1.5, style: 'grooves', rotate: true }, 'settings are read from the board');
+assert.deepEqual(readSettings({ visuals: '0', mic: '0', micGain: 'x' }), { enabled: false, mic: false, gain: 1, style: 'nebula', rotate: false }, 'invalid gain falls back to 100 %, missing style to Nebel, no rotation');
+
+{
+  // Rotation: starts with the selected style, switches to a different random style every 2 minutes.
+  assert.equal(ROTATE_MS, 120000, 'styles rotate every two minutes');
+  const randoms = [0, 0.99, 0.5];
+  const pick = createStylePicker(() => randoms.shift() ?? 0.3);
+  const rotating = { style: 'waves', rotate: true };
+  assert.equal(pick(rotating, 1000), 'waves', 'rotation starts with the selected style');
+  assert.equal(pick(rotating, 1000 + ROTATE_MS - 1), 'waves', 'the style is kept for two minutes');
+  const first = pick(rotating, 1000 + ROTATE_MS);
+  assert.ok(first !== 'waves' && Object.hasOwn(SCENES, first), 'after two minutes a different style is chosen');
+  const second = pick(rotating, 1000 + 2 * ROTATE_MS);
+  assert.ok(second !== first && Object.hasOwn(SCENES, second), 'each switch picks a style different from the current one');
+  assert.equal(pick({ style: 'grid', rotate: false }, 1000 + 3 * ROTATE_MS), 'grid', 'without rotation the selected style is shown');
+  assert.equal(pick({ style: 'pulse', rotate: true }, 1000 + 4 * ROTATE_MS), 'pulse', 'turning rotation back on starts with the selected style again');
+  const seen = new Set();
+  const always = createStylePicker();
+  for (let i = 0; i < 400; i += 1) seen.add(always({ style: 'nebula', rotate: true }, i * ROTATE_MS));
+  assert.equal(seen.size, Object.keys(SCENES).length, 'rotation reaches every style');
+}
 assert.equal(readSettings({ visualStyle: 'constructor' }).style, 'nebula', 'only own scene names are accepted');
 assert.deepEqual(Object.keys(SCENES), ['nebula', 'waves', 'particles', 'grooves', 'bars', 'orbits', 'grid', 'aurora', 'lissajous', 'pulse'], 'scenes match LIVE_VISUAL_STYLES in lib.php');
 

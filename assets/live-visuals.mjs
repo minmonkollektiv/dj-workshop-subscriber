@@ -12,6 +12,7 @@ export function readSettings(dataset) {
     mic: dataset.mic === '1',
     gain: Number(dataset.micGain) > 0 ? Number(dataset.micGain) : 1,
     style: Object.hasOwn(SCENES, dataset.visualStyle ?? '') ? dataset.visualStyle : 'nebula',
+    rotate: dataset.visualRotate === '1',
   };
 }
 
@@ -349,6 +350,29 @@ function spectrumAt(f, position) {
   return f.bytes[Math.min(f.bytes.length - 1, Math.floor(position * f.bytes.length))] / 255 * Math.min(1, f.gain);
 }
 
+export const ROTATE_MS = 2 * 60 * 1000;
+
+/**
+ * Chooses the scene to draw. With rotation on, it starts with the selected style and switches to a
+ * random different style every ROTATE_MS; with rotation off it always returns the selected style.
+ */
+export function createStylePicker(random = Math.random) {
+  let current = null;
+  let since = 0;
+  return (settings, nowMs) => {
+    if (!settings.rotate) { current = null; return settings.style; }
+    if (current === null) {
+      current = settings.style;
+      since = nowMs;
+    } else if (nowMs - since >= ROTATE_MS) {
+      const others = Object.keys(SCENES).filter((name) => name !== current);
+      current = others[Math.floor(random() * others.length)];
+      since = nowMs;
+    }
+    return current;
+  };
+}
+
 export const SCENES = { nebula, waves, particles, grooves, bars, orbits, grid, aurora, lissajous, pulse };
 
 export function startVisuals({ window, document, canvas, hint, getSettings }) {
@@ -358,6 +382,7 @@ export function startVisuals({ window, document, canvas, hint, getSettings }) {
   const speed = reduceMotion ? 0.3 : 1;
   let scene = null;
   let style = null;
+  const pickStyle = createStylePicker();
   let level = 0;
   let bass = 0;
   let width = 0;
@@ -381,10 +406,11 @@ export function startVisuals({ window, document, canvas, hint, getSettings }) {
     canvas.hidden = !settings.enabled;
     hint.hidden = !settings.enabled || source.status() !== 'mic-blocked';
     if (!settings.enabled) { style = null; return; }
-    if (settings.style !== style) {
-      style = settings.style;
+    const nextStyle = pickStyle(settings, ms);
+    if (nextStyle !== style) {
+      // No clearRect: the motion trails below fade the previous scene out smoothly.
+      style = nextStyle;
       scene = SCENES[style](Math.random);
-      ctx.clearRect(0, 0, width, height);
     }
     const t = (ms / 1000) * speed;
     const sample = source.sample(t, settings.gain);
