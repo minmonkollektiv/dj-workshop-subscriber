@@ -1,0 +1,81 @@
+// Projector view: ticks the clock and countdown between refreshes and re-syncs both to the server time.
+// The device clock is only used to measure elapsed time, never as the source of the current time.
+
+export const REFRESH_MS = 15000;
+
+export function formatRemaining(ms) {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const pad = (n) => String(n).padStart(2, '0');
+  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+}
+
+export function formatClock(ms, timeZone) {
+  return new Intl.DateTimeFormat('de-DE', {
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23', timeZone,
+  }).format(new Date(ms));
+}
+
+/** Offset between the server time (rendered into the page) and the local monotonic clock. */
+export function serverClock(serverNowMs, localNowMs) {
+  const offset = serverNowMs - localNowMs;
+  return (localMs) => localMs + offset;
+}
+
+export function startLiveBoard({ document, fetch, setInterval, setTimeout, now = () => performance.now(), parse }) {
+  const clockEl = document.getElementById('live-clock');
+  const timeZone = clockEl?.dataset.tz || 'Europe/Berlin';
+  let board = document.getElementById('live-board');
+  let clock = serverClock(Number(board.dataset.now), now());
+  let refreshing = false;
+  let refreshQueued = false;
+
+  const tick = () => {
+    const serverNow = clock(now());
+    if (clockEl) clockEl.textContent = formatClock(serverNow, timeZone);
+    const target = Number(board.dataset.countdownTo);
+    if (!target) return;
+    const remaining = target - serverNow;
+    board.querySelectorAll('[data-countdown]').forEach((el) => { el.textContent = formatRemaining(remaining); });
+    if (remaining <= 0 && !refreshing && !refreshQueued) {
+      refreshQueued = true;
+      setTimeout(() => { refreshQueued = false; refresh(); }, 1000);
+    }
+  };
+
+  async function refresh() {
+    if (refreshing) return;
+    refreshing = true;
+    try {
+      const response = await fetch(document.location.href, { cache: 'no-store', credentials: 'same-origin' });
+      if (!response.ok) return;
+      const next = parse(await response.text()).getElementById('live-board');
+      if (!next) return;
+      board.replaceWith(next);
+      board = next;
+      clock = serverClock(Number(board.dataset.now), now());
+      tick();
+    } catch {
+      // Keep showing the last board; the next interval tries again.
+    } finally {
+      refreshing = false;
+    }
+  }
+
+  tick();
+  setInterval(tick, 1000);
+  setInterval(refresh, REFRESH_MS);
+  return { tick, refresh };
+}
+
+if (typeof document !== 'undefined' && document.getElementById('live-board')) {
+  startLiveBoard({
+    document,
+    fetch: window.fetch.bind(window),
+    setInterval: window.setInterval.bind(window),
+    setTimeout: window.setTimeout.bind(window),
+    parse: (html) => new DOMParser().parseFromString(html, 'text/html'),
+  });
+}

@@ -81,4 +81,40 @@ $pastEvent = ['workshop_date' => '2000-01-03'] + $futureEvent;
 check(publicDjNames($futureEvent, $bookingRows) === ['Side A', 'Side B'], 'DJ names are listed before the purge date');
 check(publicDjNames($pastEvent, $bookingRows) === [], 'DJ names are hidden once the event is past its purge date');
 
+// Live board: slots 10:00-10:30, 10:40-11:10, 11:20-11:50, 12:00-12:30 on 2027-01-03.
+$liveEvent = ['workshop_date' => '2027-01-03', 'start_time' => '10:00:00', 'slot_count' => 4, 'duration_minutes' => 30, 'break_minutes' => 10];
+$liveDjs = ['2027-01-03 10:00:00' => 'Side A', '2027-01-03 10:40:00' => 'Side B', '2027-01-03 12:00:00' => 'Side D'];
+$at = fn (string $time) => new DateTimeImmutable('2027-01-03 ' . $time, new DateTimeZone('Europe/Berlin'));
+
+$board = slotBoard($liveEvent, $liveDjs, $at('09:00:00'));
+check($board['state'] === 'before' && $board['current'] === null, 'board before the workshop has no current slot');
+check($board['next']['dj'] === 'Side A' && $board['countdown_to'] == $at('10:00:00'), 'board before the workshop counts down to the first slot');
+check(array_column($board['later'], 'dj') === ['Side B', null, 'Side D'], 'later slots follow the next one, open slots have no DJ');
+
+$board = slotBoard($liveEvent, $liveDjs, $at('10:15:00'));
+check($board['state'] === 'running' && $board['current']['dj'] === 'Side A', 'board shows the running slot');
+check($board['next']['dj'] === 'Side B' && $board['countdown_to'] == $at('10:30:00'), 'running slot counts down to its end');
+
+$board = slotBoard($liveEvent, $liveDjs, $at('10:40:00'));
+check($board['current']['dj'] === 'Side B', 'slot is current from its exact start time');
+
+$board = slotBoard($liveEvent, $liveDjs, $at('10:30:00'));
+check($board['state'] === 'break' && $board['current'] === null, 'slot ends at its exact end time and the break begins');
+check($board['next']['dj'] === 'Side B' && $board['countdown_to'] == $at('10:40:00'), 'break counts down to the next slot');
+
+$board = slotBoard($liveEvent, $liveDjs, $at('11:30:00'));
+check($board['current']['start'] == $at('11:20:00') && $board['current']['dj'] === null, 'unbooked running slot is shown as open');
+
+$board = slotBoard($liveEvent, $liveDjs, $at('12:10:00'));
+check($board['current']['dj'] === 'Side D' && $board['next'] === null && $board['later'] === [], 'last slot has no next slot');
+
+$board = slotBoard($liveEvent, $liveDjs, $at('12:30:00'));
+check($board['state'] === 'after' && $board['current'] === null && $board['next'] === null && $board['later'] === [], 'board shows no DJ names once the workshop has ended');
+
+$board = slotBoard($liveEvent, $liveDjs, new DateTimeImmutable('2027-01-03 09:15:00', new DateTimeZone('UTC')));
+check($board['current']['dj'] === 'Side A', 'server time in another timezone is converted to the workshop timezone');
+
+check(count(slotBoard($liveEvent, $liveDjs, $at('09:00:00'), 1)['later']) === 1, 'later list respects the limit');
+check(formatRemaining(754) === '12:34' && formatRemaining(3723) === '1:02:03' && formatRemaining(-5) === '00:00', 'remaining time is formatted as MM:SS or H:MM:SS');
+
 fwrite(STDOUT, "PHP helper tests passed.\n");

@@ -10,6 +10,7 @@ Eine eigenständige, datensparsame PHP-Webapp für die Anmeldung zu einem DJ-Wor
 - Ohne E-Mail wird ein zufälliger Verwaltungscode einmal angezeigt. Mit E-Mail wird ein persönlicher Verwaltungslink versendet.
 - Eigene Verwaltungsansicht zum Ändern des Slots oder Absagen. Änderungen sind bis zum Beginn des gebuchten Slots möglich.
 - Adminbereich zum Ändern des Workshopplans, Bearbeiten und Absagen einzelner Buchungen, Mailversand-Test und Zurücksetzen der Buchungen.
+- Öffentliche Live-Anzeige (`live.php`) für Beamer oder Monitor an den Decks: aktueller und nächster Slot mit Countdown, berechnet nach der Serverzeit.
 - SMTP oder PHP `mail()` für Bestätigungen.
 - Buchungen werden sieben Tage nach Ende des letzten Slots gelöscht. Der Admin kann Buchungen zusätzlich sofort zurücksetzen.
 
@@ -57,16 +58,18 @@ Lokal ausführen:
 ```sh
 php tests/lib_test.php
 node tests/manage-link.test.mjs
+node tests/live.test.mjs
 find . -name '*.php' -not -path './vendor/*' -print0 | xargs -0 -n1 php -l -q
 ```
 
-GitHub Actions führt PHP-Syntaxprüfung und PHP-Tests mit PHP 8.2, 8.3 und 8.4 sowie JavaScript-Syntaxprüfung und Magic-Link-Tests mit Node.js 22 aus. Der Workflow läuft bei Pushes nach `v1` und bei Pull Requests gegen `main` oder `v1`.
+GitHub Actions führt PHP-Syntaxprüfung und PHP-Tests mit PHP 8.2, 8.3 und 8.4 sowie JavaScript-Syntaxprüfung, Magic-Link- und Live-Anzeige-Tests mit Node.js 22 aus. Der Workflow läuft bei Pushes nach `v1` und bei Pull Requests gegen `main` oder `v1`.
 
 ## Projektstruktur
 
 - `setup.php` – Erstinstallation und Datenbankeinrichtung
 - `index.php` – öffentliche Anmeldung und Buchungsaktionen
 - `manage.php` – dedizierte Verwaltungsansicht für Magic Link und Verwaltungscode
+- `live.php` – öffentliche Live-Anzeige der aktuellen und nächsten Slots
 - `admin.php` – Admin-Anmeldung und Workshopverwaltung
 - `lib.php`, `validation.php` – Datenbank, Sitzungen, Sicherheitshelfer und gemeinsame Validierung
 - `cron.php` – tägliche Bereinigung
