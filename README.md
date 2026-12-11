@@ -13,7 +13,7 @@ Eine eigenständige, datensparsame PHP-Webapp für die Anmeldung zu einem DJ-Wor
 - Adminbereich zum Ändern des Workshopplans, Bearbeiten und Absagen einzelner Buchungen, Mailversand-Test und Zurücksetzen der Buchungen. Ein druckbarer Ablaufplan (`print.php`) listet alle Slots mit DJ-Namen und Platz für Notizen.
 - Der Adminbereich hat zwei Seiten: „Workshop-Tag“ (Teilnehmer bzw. Lostopf, Live-Anzeige, Ablaufplan) und „Einstellungen“ (Workshop, Datenschutz, Zeitzone, E-Mail, Zugang). Während der Workshop läuft, öffnet der Adminbereich auf „Workshop-Tag“ und die Einstellungen sind schreibgeschützt; „Trotzdem bearbeiten“ entsperrt sie für die laufende Sitzung.
 - Öffentliche Live-Anzeige (`live.php`) für Beamer oder Monitor an den Decks: aktueller und nächster Slot mit Countdown, berechnet nach der Serverzeit. Nach dem Workshop zeigt sie das Line-up, bis die Buchungen gelöscht werden. Abstrakte Hintergrund-Visuals reagieren über das Mikrofon auf die Musik oder bewegen sich ohne Mikrofon langsam und zufällig; im Adminbereich lassen sie sich abschalten, eines von zehn Motiven wählen oder alle 2 Minuten zufällig wechseln und die Mikrofon-Empfindlichkeit einstellen. Das Mikrofon-Signal wird nur im Browser ausgewertet. Die Anzeige hält den Bildschirm wach (Screen Wake Lock, nur über HTTPS), hat einen Vollbild-Knopf (auch Taste F) und blendet den Mauszeiger nach drei Sekunden ohne Bewegung aus.
-- Zwei Anmeldemodi, umschaltbar im Adminbereich, solange es keine Buchungen gibt: „Slot wählen“ (Standard) oder „Lostopf“. Im Lostopf tragen sich DJs ohne Slot-Wahl in eine Liste ein; jeder Slot wird automatisch und zufällig gezogen, sobald der vorherige beginnt (der erste eine Slotlänge plus Pause vor Beginn). Die Ziehung läuft bei normalen Seitenaufrufen, etwa durch die Live-Anzeige, und braucht keinen eigenen Cronjob. Hat ein laufender Slot noch niemanden, etwa weil in seinem Ziehungsfenster keine Seite aufgerufen wurde, wird er in seiner ersten Hälfte beim nächsten Aufruf nachgezogen; danach bleibt er offen. Schlägt eine Ziehung fehl (z. B. Datenbank-Timeout), wird das protokolliert, die Seite bleibt erreichbar und die Ziehung wird beim nächsten Aufruf wiederholt. Die öffentliche Seite zeigt nur die Anzahl der Einträge und die aktuelle Chance. Admins können Walk-ins von Hand eintragen und mit „Nicht da – neu ziehen“ den nächsten DJ ersetzen; nach der ersten Ziehung ist der Zeitplan gesperrt.
+- Zwei Anmeldemodi, umschaltbar im Adminbereich, solange es keine Buchungen gibt: „Slot wählen“ (Standard) oder „Lostopf“. Im Lostopf tragen sich DJs ohne Slot-Wahl in eine Liste ein; jeder Slot wird automatisch und zufällig gezogen, sobald der vorherige beginnt (der erste eine Slotlänge plus Pause vor Beginn). Die Ziehung läuft bei normalen Seitenaufrufen, etwa durch die Live-Anzeige, und braucht keinen eigenen Cronjob. Hat ein laufender Slot noch niemanden, etwa weil in seinem Ziehungsfenster keine Seite aufgerufen wurde, wird er in seiner ersten Hälfte beim nächsten Aufruf nachgezogen; danach bleibt er offen. Schlägt eine Ziehung fehl (z. B. Datenbank-Timeout), wird das protokolliert, die Seite bleibt erreichbar und die Ziehung wird beim nächsten Aufruf wiederholt. Die öffentliche Seite zeigt nur die Anzahl der Einträge und die aktuelle Chance. Admins können Walk-ins von Hand eintragen und mit „Nicht da – neu ziehen“ den nächsten DJ ersetzen; nach der ersten Ziehung ist der Zeitplan gesperrt. Die Verwaltungsseite prüft im Lostopf alle 30 Sekunden selbst, ob die Person gezogen wurde, und kann auf Wunsch eine Browser-Benachrichtigung zeigen, solange sie in einem Tab geöffnet ist. Dafür gibt es keinen Push-Dienst und keine gespeicherten Kontaktdaten; ein kleiner lokaler Service Worker (`assets/notify-sw.js`) zeigt die Benachrichtigung nur an. Auf der Live-Anzeige erscheint ein frisch gezogener Name mit einem kurzen Effekt (bei „Bewegung reduzieren“ nur hervorgehoben).
 - Wählbare Zeitzone des Workshops (Setup und Adminbereich). Buchungsschluss, Live-Anzeige und Löschfristen richten sich nach ihr.
 - SMTP oder PHP `mail()` für Bestätigungen.
 - Buchungen werden sieben Tage nach Ende des letzten Slots gelöscht. Der Admin kann Buchungen zusätzlich sofort zurücksetzen.
@@ -28,7 +28,7 @@ Eine eigenständige, datensparsame PHP-Webapp für die Anmeldung zu einem DJ-Wor
 
 ## Installation auf ALL-INKL
 
-1. Lade den Inhalt des Repos in ein eigenes Verzeichnis oder auf eine Subdomain.
+1. Lade den Inhalt des Repos in ein eigenes Verzeichnis oder auf eine Subdomain, einschließlich der versteckten `.htaccess`-Dateien (auch `inc/.htaccess`).
 2. Wähle im KAS PHP 8.2 oder neuer und richte eine MariaDB-Datenbank sowie einen Mail-Absender ein.
 3. Öffne `setup.php` über HTTPS. Trage die Datenbankverbindung, öffentliche HTTPS-Adresse, Workshopdaten mit Zeitzone, Admin-Passwort, Versandart und Datenschutz-Kontakt ein.
 4. Prüfe den Mailversand im Adminbereich. Bei SMTP auf ALL-INKL ist der Host üblicherweise `KAS-Login.kasserver.com`; richte Host, Port und Verschlüsselung passend zum Mailkonto ein. Alternativ kann `mail()` gewählt werden.
@@ -66,6 +66,7 @@ node tests/live.test.mjs
 node tests/live-visuals.test.mjs
 node tests/live-screen.test.mjs
 node tests/app.test.mjs
+node tests/manage-status.test.mjs
 find . -name '*.php' -not -path './vendor/*' -print0 | xargs -0 -n1 php -l -q
 ```
 
@@ -79,11 +80,11 @@ GitHub Actions führt PHP-Syntaxprüfung und PHP-Tests mit PHP 8.2, 8.3 und 8.4 
 - `live.php` – öffentliche Live-Anzeige der aktuellen und nächsten Slots
 - `calendar.php` – Kalenderdatei für einen Slot
 - `print.php` – druckbarer Ablaufplan (nur Admin)
-- `admin.php` – Admin-Anmeldung und Workshopverwaltung
+- `admin.php` – Admin-Anmeldung und Workshopverwaltung; die Formularaktionen und die beiden Seiten Workshop-Tag und Einstellungen liegen in `inc/` (per `.htaccess` gesperrt und nur über `admin.php` erreichbar)
 - `lib.php`, `validation.php` – Datenbank, Sitzungen, Sicherheitshelfer und gemeinsame Validierung
 - `cron.php` – tägliche Bereinigung
 - `privacy.php` – öffentlicher Datenschutzhinweis
-- `assets/` – Gestaltung, Bestätigungsdialoge und Magic-Link-Verarbeitung
+- `assets/` – Gestaltung, Bestätigungsdialoge, Magic-Link-Verarbeitung, Live-Anzeige und Lostopf-Statusabfrage
 - `.github/workflows/ci.yml` – Tests und Syntaxprüfung
 
 ## Lizenz

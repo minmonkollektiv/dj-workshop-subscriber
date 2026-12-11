@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { formatRemaining, clockFormatter, serverClock, startLiveBoard } from '../assets/live.mjs';
+import { formatRemaining, clockFormatter, serverClock, startLiveBoard, freshDraw, shuffleFrame, revealDraw, drawInfo } from '../assets/live.mjs';
 
 assert.equal(formatRemaining(754000), '12:34', 'minutes and seconds');
 assert.equal(formatRemaining(3723000), '1:02:03', 'hours when needed');
@@ -18,6 +18,7 @@ function makeBoard(nowMs, countdownTo) {
     countdown,
     dataset: { now: String(nowMs), ...(countdownTo ? { countdownTo: String(countdownTo) } : {}) },
     querySelectorAll: () => [countdown],
+    querySelector: () => null,
     replaceWith(next) { doc.board = next; },
   };
 }
@@ -80,5 +81,37 @@ assert.equal(doc.board, before, 'board is kept when the refresh fails');
 failing.tick();
 failing.tick();
 assert.equal(failedTimeouts.length, 1, 'a failed refresh is left to the regular interval, not retried every tick');
+
+
+// Lostopf draw reveal.
+const drawn = (slot, dj) => ({ slot, dj });
+assert.equal(freshDraw(drawn('10:40', ''), drawn('10:40', 'Alpha')), true, 'a name appearing for the pending slot is a fresh draw');
+assert.equal(freshDraw(drawn('10:00', 'Echo'), drawn('10:40', 'Alpha')), true, 'a newly drawn next slot is a fresh draw');
+assert.equal(freshDraw(drawn('10:40', 'Alpha'), drawn('10:40', 'Delta')), true, 'a replacement after "Nicht da" is a fresh draw');
+assert.equal(freshDraw(drawn('10:40', 'Alpha'), drawn('10:40', 'Alpha')), false, 'an unchanged board is no draw');
+assert.equal(freshDraw(null, drawn('10:40', 'Alpha')), true, 'a name after a board without Lostopf block counts');
+assert.equal(freshDraw(drawn('10:40', ''), drawn('10:40', '')), false, 'no name, no draw');
+assert.equal(freshDraw(drawn('10:40', 'Alpha'), null), false, 'outside the Lostopf nothing is revealed');
+assert.equal(shuffleFrame('DJ Kim', 6, 6, () => 0), 'DJ Kim', 'the last frame shows the name');
+assert.equal(shuffleFrame('DJ Kim', 0, 6, () => 0), 'AA AAA', 'the first frame is all random, spaces kept');
+assert.equal(shuffleFrame('DJ Kim', 3, 6, () => 0), 'DJ AAA', 'letters settle from the left');
+const drawEl = { dataset: { drawSlot: '2027-01-03 10:40', drawDj: 'Alpha' } };
+assert.deepEqual(drawInfo({ querySelector: (sel) => (sel === '[data-draw-slot]' ? drawEl : null) }), { el: drawEl, slot: '2027-01-03 10:40', dj: 'Alpha' }, 'the draw block is read from the board');
+function revealTarget() {
+  const heading = { textContent: 'Alpha' };
+  const eyebrow = { textContent: 'ALS NÄCHSTES' };
+  const classes = new Set();
+  return { heading, eyebrow, classes, info: { dj: 'Alpha', el: { classList: { add: (c) => classes.add(c) }, querySelector: (sel) => (sel === 'h2' ? heading : eyebrow) } } };
+}
+let target = revealTarget();
+const frames = [];
+revealDraw(target.info, { setTimeout: (fn, ms) => frames.push({ fn, ms }), random: () => 0, frames: 4, frameMs: 50 });
+assert.ok(target.classes.has('is-drawn') && target.eyebrow.textContent === 'FRISCH GEZOGEN', 'a draw is highlighted and labelled');
+assert.equal(frames.length, 5, 'the shuffle runs frame by frame');
+frames.forEach((f) => f.fn());
+assert.equal(target.heading.textContent, 'Alpha', 'the shuffle ends on the real name');
+target = revealTarget();
+revealDraw(target.info, { setTimeout: () => assert.fail('no animation with reduced motion'), reducedMotion: true });
+assert.ok(target.classes.has('is-drawn'), 'reduced motion still highlights the draw');
 
 console.log('Live board tests passed.');

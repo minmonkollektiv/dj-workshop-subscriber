@@ -38,19 +38,23 @@ if($lottery&&$currentBooking){
     $canWithdraw=$canManage&&!isPastPurgeDate($event);
 }
 ?>
-<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#222"><title>Buchung verwalten · <?=h($event['title'])?></title><link rel="stylesheet" href="assets/app.css"><script defer src="assets/app.js"></script><script type="module" src="assets/manage-link.mjs"></script></head><body>
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#222"><title>Buchung verwalten · <?=h($event['title'])?></title><link rel="stylesheet" href="assets/app.css"><script defer src="assets/app.js"></script><script type="module" src="assets/manage-link.mjs"></script><script type="module" src="assets/manage-status.mjs"></script></head><body>
 <main class="wrap">
 <header class="topbar"><a class="brand" href="index.php"><span class="brandmark">D</span><span><?=h(strtoupper($event['title']))?><small>BUCHUNG VERWALTEN</small></span></a><a class="admin-link" href="index.php">ZUM WORKSHOP ↗</a></header>
 <section class="manage-hero"><p class="eyebrow">DEIN PERSÖNLICHER ZUGANG</p><h1>Buchung<br><em>verwalten.</em></h1><p><?=$lottery?'Hier siehst du, ob du gezogen wurdest, und kannst dich abmelden, solange du noch im Lostopf bist.':'Hier kannst du deinen Slot ändern oder absagen. Änderungen sind bis zum Beginn des gebuchten Slots möglich.'?></p></section>
-<?php if($notice):?><div class="notice <?=h($notice['kind'])?>"><?=nl2br(h($notice['message']))?></div><?php endif;?>
-<?php if(isset($_GET['invalid'])):?><div class="notice error">Der Link konnte nicht bestätigt werden. Er ist möglicherweise ungültig oder abgelaufen. Nutze deinen Verwaltungscode, um die Buchung zu öffnen.</div><?php endif;?>
+<?php if($notice):?><div class="notice <?=h($notice['kind'])?>" role="<?=$notice['kind']==='error'?'alert':'status'?>"><?=nl2br(h($notice['message']))?></div><?php endif;?>
+<?php if(isset($_GET['invalid'])):?><div class="notice error" role="alert">Der Link konnte nicht bestätigt werden. Er ist möglicherweise ungültig oder abgelaufen. Nutze deinen Verwaltungscode, um die Buchung zu öffnen.</div><?php endif;?>
 <section class="panel manage-panel">
 <?php if($currentBooking):?>
 <div class="section-head"><div><h2><?=$lottery?'Dein Platz im Lostopf':'Dein gebuchter Slot'?></h2><p>Du bist mit deinem persönlichen Verwaltungslink angemeldet.</p></div><span class="step">ZUGANG BESTÄTIGT</span></div>
 <?php if($lottery):?>
+<?php // assets/manage-status.mjs re-fetches this page while it is open and swaps in this block when data-state changes. ?>
+<div class="lottery-watch" data-lottery-watch data-state="<?=h($status.'|'.($currentBooking['slot_start']??''))?>" data-status="<?=h($status)?>" data-time="<?=h($slotTime)?>">
 <div class="booking-summary"><strong><?=h($currentBooking['dj_name'])?></strong><span><?=h($lotteryState[0])?></span></div>
-<p class="hint lottery-status"><?=h($lotteryState[1])?></p>
+<p class="hint lottery-status" role="status"><?=h($lotteryState[1])?></p>
 <?php if($canWithdraw):?><form method="post" action="index.php" class="cancel-form" data-confirm="Wirklich aus dem Lostopf abmelden?"><input type="hidden" name="action" value="cancel"><?=csrfField()?><button class="text-button danger" type="submit">Aus dem Lostopf abmelden</button></form><?php endif;?>
+<?php if($status==='pool'&&$lotto['accepting']):?><p class="notify-line" data-notify hidden><button type="button" class="button secondary" data-notify-button>Benachrichtigen, wenn ich gezogen werde</button><span class="hint" data-notify-hint>Diese Seite prüft alle 30 Sekunden, ob du gezogen wurdest. Die Benachrichtigung kommt, solange sie in einem Tab geöffnet bleibt.</span></p><?php endif;?>
+</div>
 <?php else:?>
 <div class="booking-summary"><strong><?=h($currentBooking['dj_name'])?></strong><span><?=h(displayDate(substr($currentBooking['slot_start'],0,10)))?> · <?=h(formatSlot($currentBooking['slot_start']))?> Uhr</span></div>
 <p class="calendar-line"><a class="manage-link" href="<?=h(calendarUrl($currentBooking['slot_start']))?>">In den Kalender eintragen ↓</a><span class="hint">Mit Erinnerung zwei Stunden vorher. Nach einer Slot-Änderung neu eintragen.</span></p>

@@ -28,7 +28,40 @@ export function serverClock(serverNowMs, localNowMs) {
   return (localMs) => localMs + offset;
 }
 
-export function startLiveBoard({ document, fetch, setInterval, setTimeout, now = () => performance.now(), parse }) {
+/** The Lostopf "next" block of a board: its slot and DJ (empty while not drawn), or null outside the Lostopf. */
+export function drawInfo(board) {
+  const el = board.querySelector('[data-draw-slot]');
+  return el ? { el, slot: el.dataset.drawSlot, dj: el.dataset.drawDj } : null;
+}
+
+/** Whether the next DJ was drawn since the previous board: a name that this slot did not show before. */
+export function freshDraw(previous, next) {
+  if (!next || !next.dj) return false;
+  return !(previous && previous.slot === next.slot && previous.dj === next.dj);
+}
+
+const SHUFFLE_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+
+/** Frame $i of $frames of the name reveal: letters settle from left to right, the rest is random. */
+export function shuffleFrame(name, i, frames, random = Math.random) {
+  const settled = Math.floor((name.length * i) / frames);
+  return [...name].map((ch, k) => (k < settled || ch === ' ' ? ch : SHUFFLE_CHARS[Math.floor(random() * SHUFFLE_CHARS.length)])).join('');
+}
+
+/** Shows a fresh Lostopf draw: highlight, "FRISCH GEZOGEN" and, unless reduced motion is wanted, a name shuffle. */
+export function revealDraw(info, { setTimeout, reducedMotion = false, random = Math.random, frames = 24, frameMs = 60 }) {
+  const name = info.dj;
+  const heading = info.el.querySelector('h2');
+  const eyebrow = info.el.querySelector('.eyebrow');
+  info.el.classList.add('is-drawn');
+  if (eyebrow) eyebrow.textContent = 'FRISCH GEZOGEN';
+  if (!heading || reducedMotion) return;
+  for (let i = 0; i <= frames; i++) {
+    setTimeout(() => { heading.textContent = i === frames ? name : shuffleFrame(name, i, frames, random); }, i * frameMs);
+  }
+}
+
+export function startLiveBoard({ document, fetch, setInterval, setTimeout, now = () => performance.now(), parse, onDraw = () => {} }) {
   const clockEl = document.getElementById('live-clock');
   const formatClock = clockFormatter(clockEl.dataset.tz);
   let board = document.getElementById('live-board');
@@ -59,8 +92,11 @@ export function startLiveBoard({ document, fetch, setInterval, setTimeout, now =
       if (!response.ok) return;
       const next = parse(await response.text()).getElementById('live-board');
       if (!next) return;
+      const before = drawInfo(board);
       board.replaceWith(next);
       board = next;
+      const after = drawInfo(board);
+      if (freshDraw(before, after)) onDraw(after);
       clock = serverClock(Number(board.dataset.now), now());
       tick();
     } catch {
@@ -83,6 +119,10 @@ if (typeof document !== 'undefined' && document.getElementById('live-board')) {
     setInterval: window.setInterval.bind(window),
     setTimeout: window.setTimeout.bind(window),
     parse: (html) => new DOMParser().parseFromString(html, 'text/html'),
+    onDraw: (info) => revealDraw(info, {
+      setTimeout: window.setTimeout.bind(window),
+      reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+    }),
   });
   startVisuals({
     window,

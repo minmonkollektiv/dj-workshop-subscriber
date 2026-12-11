@@ -41,7 +41,7 @@ function liveTime(array $slot):string{return h($slot['start']->format('H:i')).'�
 <?php endif;?>
 </div>
 <?php if($board['next']):?>
-<div class="live-next"><p class="eyebrow">ALS NÄCHSTES</p><h2><?=liveDj($board['next'],$lottery&&$poolSize>0)?></h2><p class="live-meta"><?=liveTime($board['next'])?> Uhr</p></div>
+<div class="live-next"<?php if($lottery):?> data-draw-slot="<?=h($board['next']['start']->format('Y-m-d H:i'))?>" data-draw-dj="<?=h((string)($board['next']['dj']??''))?>"<?php endif;?>><p class="eyebrow">ALS NÄCHSTES</p><h2><?=liveDj($board['next'],$lottery&&$poolSize>0)?></h2><p class="live-meta"><?=liveTime($board['next'])?> Uhr</p></div>
 <?php else:?>
 <div class="live-next"><p class="eyebrow">DANACH</p><h2>Ende des Workshops</h2><p class="live-meta"><?=h($board['current']['end']->format('H:i'))?> Uhr</p></div>
 <?php endif;?>
