@@ -35,18 +35,18 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         $s->execute([(int)($manageSession['id']??0),(string)($manageSession['hash']??'')]);
         $booking=$s->fetch();
         if(!$booking){flash('error','Bitte melde dich erneut mit deinem Verwaltungscode oder Magic Link an.');unset($_SESSION['manage_booking']);redirectTo('manage.php');}
-        if(currentTime()>=new DateTimeImmutable($booking['slot_start'],new DateTimeZone('Europe/Berlin'))){flash('error','Änderungen sind nur bis zum Beginn des gebuchten Slots möglich.');redirectTo('manage.php');}
+        if(currentTime()>=new DateTimeImmutable($booking['slot_start'],appTimezone())){flash('error','Änderungen sind nur bis zum Beginn des gebuchten Slots möglich.');redirectTo('manage.php');}
         if($action==='cancel'){
             $db->prepare('DELETE FROM bookings WHERE id=?')->execute([$booking['id']]);
             unset($_SESSION['manage_booking']);flash('ok','Deine Buchung wurde abgesagt.');redirectTo('index.php');
         }
         $target=(string)($_POST['slot_start']??'');
-        if(!in_array($target,slotStarts($event),true)||new DateTimeImmutable($target,new DateTimeZone('Europe/Berlin'))<=currentTime()){
+        if(!in_array($target,slotStarts($event),true)||new DateTimeImmutable($target,appTimezone())<=currentTime()){
             flash('error','Dieser Slot ist nicht verfuegbar.');redirectTo('manage.php');
         }
         try{
             $db->beginTransaction();$lockedEvent=$db->query('SELECT * FROM workshop WHERE id=1 FOR UPDATE')->fetch();
-            if(!$lockedEvent||!in_array($target,slotStarts($lockedEvent),true)||new DateTimeImmutable($target,new DateTimeZone('Europe/Berlin'))<=currentTime())throw new RuntimeException('Slot nicht mehr verfuegbar.');
+            if(!$lockedEvent||!in_array($target,slotStarts($lockedEvent),true)||new DateTimeImmutable($target,appTimezone())<=currentTime())throw new RuntimeException('Slot nicht mehr verfuegbar.');
             $q=$db->prepare('UPDATE bookings SET slot_start=? WHERE id=?');$q->execute([$target,$booking['id']]);
             $db->commit();flash('ok','Dein Slot wurde geaendert.');
         }catch(Throwable $e){if($db->inTransaction())$db->rollBack();flash('error','Der Slot ist inzwischen belegt. Bitte wähle einen anderen.');}
@@ -57,7 +57,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         $name=trim((string)($_POST['dj_name']??''));$email=trim((string)($_POST['email']??''));$target=(string)($_POST['slot_start']??'');
         if(!validDjName($name)){flash('error','Der DJ-Name muss 2 bis 32 Zeichen lang sein; erlaubt sind Buchstaben, Zahlen, Leerzeichen und . _ - .');redirectTo('index.php#signup');}
         if($email!==''&&!filter_var($email,FILTER_VALIDATE_EMAIL)){flash('error','Bitte prüfe die optionale E-Mail-Adresse.');redirectTo('index.php#signup');}
-        if(!in_array($target,slotStarts($event),true)||new DateTimeImmutable($target,new DateTimeZone('Europe/Berlin'))<=currentTime()){flash('error','Bitte wähle einen freien Slot in der Zukunft.');redirectTo('index.php#signup');}
+        if(!in_array($target,slotStarts($event),true)||new DateTimeImmutable($target,appTimezone())<=currentTime()){flash('error','Bitte wähle einen freien Slot in der Zukunft.');redirectTo('index.php#signup');}
         $token=randomToken();$success=false;
         try{
             $db->beginTransaction();$locked=$db->query('SELECT * FROM workshop WHERE id=1 FOR UPDATE')->fetch();
@@ -77,11 +77,11 @@ $event=workshop();
 $slots=slotStarts($event);
 $bookedStmt=$db->query('SELECT slot_start FROM bookings');
 $booked=array_fill_keys(array_column($bookedStmt->fetchAll(),'slot_start'),true);
-$freeCount=0;foreach($slots as $slot)if(!isset($booked[$slot])&&new DateTimeImmutable($slot,new DateTimeZone('Europe/Berlin'))>currentTime())$freeCount++;
-$atStart=currentTime()>=new DateTimeImmutable($event['workshop_date'].' '.$event['start_time'],new DateTimeZone('Europe/Berlin'));
+$freeCount=0;foreach($slots as $slot)if(!isset($booked[$slot])&&new DateTimeImmutable($slot,appTimezone())>currentTime())$freeCount++;
+$atStart=currentTime()>=new DateTimeImmutable($event['workshop_date'].' '.$event['start_time'],appTimezone());
 $canSignup=!$atStart&&!isPastPurgeDate($event);
 $percent=count($slots)?(int)(floor(100*($freeCount/count($slots))/10)*10):0;
-$lastSlot=end($slots);$eventEnd=(new DateTimeImmutable($lastSlot,new DateTimeZone('Europe/Berlin')))->modify('+'.(int)$event['duration_minutes'].' minutes')->format('H:i');
+$eventEnd=eventEnd($event)->format('H:i');
 ?>
 <!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101210"><title><?=h($event['title'])?></title><link rel="stylesheet" href="assets/app.css"><script defer src="assets/app.js"></script><script type="module" src="assets/manage-link.mjs"></script></head><body>
 <main class="wrap">
@@ -95,7 +95,7 @@ $lastSlot=end($slots);$eventEnd=(new DateTimeImmutable($lastSlot,new DateTimeZon
 <?php if(!$canSignup):?><div class="notice">Die Anmeldung für diesen Workshop ist geschlossen.</div><?php elseif($freeCount===0):?><div class="notice">Alle Plaetze sind belegt. Eine Warteliste gibt es für diesen Workshop nicht.</div><?php else:?>
 <form method="post" class="booking-form"><input type="hidden" name="action" value="book"><?=csrfField()?>
 <div class="slots">
-<?php foreach($slots as $i=>$slot):$isBooked=isset($booked[$slot])||new DateTimeImmutable($slot,new DateTimeZone('Europe/Berlin'))<=currentTime();?>
+<?php foreach($slots as $i=>$slot):$isBooked=isset($booked[$slot])||new DateTimeImmutable($slot,appTimezone())<=currentTime();?>
 <label class="slot <?= $isBooked?'is-full':'' ?>"><input type="radio" name="slot_start" value="<?=h($slot)?>" required <?= $isBooked?'disabled':'' ?>><span class="slot-time"><?=h(formatSlot($slot))?></span><span class="slot-state"><?=$isBooked?'Belegt':h((string)$event['duration_minutes']).' Min.'?></span></label>
 <?php endforeach;?>
 </div>

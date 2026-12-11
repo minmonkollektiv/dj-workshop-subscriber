@@ -29,6 +29,8 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         $venueSiteUrl=trim((string)($_POST['venue_site_url']??''));
         $date=trim((string)($_POST['workshop_date']??''));
         $start=trim((string)($_POST['start_time']??''));
+        $timezone=trim((string)($_POST['timezone']??DEFAULT_TIMEZONE));
+        if(validTimezone($timezone))date_default_timezone_set($timezone); // validSchedule checks the date in this zone
         $count=(int)($_POST['slot_count']??0);
         $duration=(int)($_POST['duration']??0);
         $break=(int)($_POST['break_minutes']??0);
@@ -44,6 +46,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         $smtpPass=(string)($_POST['smtp_pass']??'');
         if($host===''||!preg_match('/^[A-Za-z0-9._:-]{1,253}$/',$host)||$dbname===''||!preg_match('/^[A-Za-z0-9_]{1,64}$/',$dbname)||$dbuser===''||!preg_match('/^[A-Za-z0-9_]{1,64}$/',$dbuser)||$adminPass===''||!validHttpUrl($base)||strtolower((string)parse_url($base,PHP_URL_SCHEME))!=='https'||parse_url($base,PHP_URL_QUERY)!==null||parse_url($base,PHP_URL_FRAGMENT)!==null)$error='Bitte Datenbank, Admin-Passwort und eine gültige HTTPS-Basisadresse angeben.';
         elseif(strlen($adminPass)<12)$error='Das Admin-Passwort muss mindestens 12 Zeichen haben.';
+        elseif(!validTimezone($timezone))$error='Bitte eine gültige Zeitzone wählen.';
         elseif($title===''||strlen($title)>120||$count<1||$count>100||$duration<10||$duration>180||$break<0||$break>60||!validSchedule($date,$start,$count,$duration,$break))$error='Bitte prüfe Titel, Datum und Slot-Einstellungen.';
         elseif(($venueUrl!==''&&!validHttpUrl($venueUrl))||($venueSiteUrl!==''&&!validHttpUrl($venueSiteUrl)))$error='Kartenlink und Ortswebseite muessen gültige HTTP(S)-Adressen sein.';
         elseif(!in_array($method,['smtp','mail'],true)||!filter_var($from,FILTER_VALIDATE_EMAIL))$error='Bitte Versandart und Absender-E-Mail prüfen.';
@@ -62,7 +65,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
                     'admin_hash'=>password_hash($adminPass,PASSWORD_DEFAULT),
                     'app_key'=>bin2hex(random_bytes(32)),
                     'purge_key'=>bin2hex(random_bytes(32)),
-                    'base_url'=>rtrim($base,'/'),'timezone'=>'Europe/Berlin','schema_version'=>2,
+                    'base_url'=>rtrim($base,'/'),'timezone'=>$timezone,'schema_version'=>2,
                     'privacy_name'=>$privacyName,'privacy_contact'=>$privacyContact,
                     'mail'=>['method'=>$method,'from_email'=>$from,'from_name'=>$fromName?:$title,'smtp_host'=>$smtpHost,'smtp_port'=>$smtpPort,'smtp_security'=>$smtpSecurity,'smtp_user'=>$smtpUser,'smtp_pass'=>$smtpPass],
                 ];
@@ -99,6 +102,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
 <div class="field"><label>Webseite des Ortes (optional)</label><input type="url" name="venue_site_url" value="<?=esc((string)($_POST['venue_site_url']??''))?>"></div>
 <div class="field"><label>Datum</label><input type="date" name="workshop_date" value="<?=esc((string)($_POST['workshop_date']??date('Y-m-d',strtotime('+30 days'))))?>" required></div>
 <div class="field"><label>Erster Slot</label><input type="time" name="start_time" value="<?=esc((string)($_POST['start_time']??'11:00'))?>" required></div>
+<div class="field"><label>Zeitzone des Workshops</label><select name="timezone" required><?php $selectedTimezone=(string)($_POST['timezone']??DEFAULT_TIMEZONE);foreach(DateTimeZone::listIdentifiers() as $zone):?><option value="<?=esc($zone)?>" <?=$zone===$selectedTimezone?'selected':''?>><?=esc($zone)?></option><?php endforeach;?></select></div>
 <div class="field"><label>Anzahl Slots (max. 100)</label><input type="number" min="1" max="100" name="slot_count" value="<?=esc((string)($_POST['slot_count']??8))?>" required></div>
 <div class="field"><label>Dauer je Slot (Min.)</label><input type="number" min="10" max="180" step="5" name="duration" value="<?=esc((string)($_POST['duration']??30))?>" required></div>
 <div class="field"><label>Pause zwischen Slots (Min.)</label><input type="number" min="0" max="60" step="5" name="break_minutes" value="<?=esc((string)($_POST['break_minutes']??0))?>" required></div>

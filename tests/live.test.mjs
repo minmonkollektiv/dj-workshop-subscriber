@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { formatRemaining, formatClock, serverClock, startLiveBoard } from '../assets/live.mjs';
+import { formatRemaining, clockFormatter, serverClock, startLiveBoard } from '../assets/live.mjs';
 
 assert.equal(formatRemaining(754000), '12:34', 'minutes and seconds');
 assert.equal(formatRemaining(3723000), '1:02:03', 'hours when needed');
 assert.equal(formatRemaining(-1000), '00:00', 'never negative');
 
 const serverNow = Date.UTC(2027, 0, 3, 9, 15, 0); // 10:15:00 in Berlin
-assert.equal(formatClock(serverNow, 'Europe/Berlin'), '10:15:00', 'clock is shown in the workshop timezone');
+assert.equal(clockFormatter('Europe/Berlin')(serverNow), '10:15:00', 'clock is shown in the workshop timezone');
 
 const clock = serverClock(serverNow, 500);
 assert.equal(clock(2500), serverNow + 2000, 'server clock advances with elapsed local time, not the device time');
@@ -63,13 +63,22 @@ assert.equal(doc.board, replacement, 'refresh swaps in the new board');
 assert.equal(clockEl.textContent, '10:16:00', 'refresh re-syncs the clock to the new server time');
 assert.equal(replacement.countdown.textContent, '00:30', 'refresh re-syncs the countdown');
 
-// A failed refresh keeps the current board.
+// A failed refresh keeps the current board and is not retried every second.
 const before = doc.board;
+const failedTimeouts = [];
+let failedFetches = 0;
 const failing = startLiveBoard({
-  document: doc, now: () => local, setInterval: () => {}, setTimeout: () => {},
-  fetch: async () => { throw new Error('offline'); }, parse: () => null,
+  document: doc, now: () => local, setInterval: () => {}, setTimeout: (fn) => failedTimeouts.push(fn),
+  fetch: async () => { failedFetches += 1; throw new Error('offline'); }, parse: () => null,
 });
-await failing.refresh();
+local += 31000;
+failing.tick();
+assert.equal(failedTimeouts.length, 1, 'expired countdown queues a refresh');
+await failedTimeouts[0]();
+assert.equal(failedFetches, 1, 'the refresh is attempted once');
 assert.equal(doc.board, before, 'board is kept when the refresh fails');
+failing.tick();
+failing.tick();
+assert.equal(failedTimeouts.length, 1, 'a failed refresh is left to the regular interval, not retried every tick');
 
 console.log('Live board tests passed.');

@@ -10,7 +10,8 @@ Eine eigenständige, datensparsame PHP-Webapp für die Anmeldung zu einem DJ-Wor
 - Ohne E-Mail wird ein zufälliger Verwaltungscode einmal angezeigt. Mit E-Mail wird ein persönlicher Verwaltungslink versendet.
 - Eigene Verwaltungsansicht zum Ändern des Slots oder Absagen. Änderungen sind bis zum Beginn des gebuchten Slots möglich.
 - Adminbereich zum Ändern des Workshopplans, Bearbeiten und Absagen einzelner Buchungen, Mailversand-Test und Zurücksetzen der Buchungen.
-- Öffentliche Live-Anzeige (`live.php`) für Beamer oder Monitor an den Decks: aktueller und nächster Slot mit Countdown, berechnet nach der Serverzeit.
+- Öffentliche Live-Anzeige (`live.php`) für Beamer oder Monitor an den Decks: aktueller und nächster Slot mit Countdown, berechnet nach der Serverzeit. Nach dem Workshop zeigt sie das Line-up, bis die Buchungen gelöscht werden.
+- Wählbare Zeitzone des Workshops (Setup und Adminbereich). Buchungsschluss, Live-Anzeige und Löschfristen richten sich nach ihr.
 - SMTP oder PHP `mail()` für Bestätigungen.
 - Buchungen werden sieben Tage nach Ende des letzten Slots gelöscht. Der Admin kann Buchungen zusätzlich sofort zurücksetzen.
 
@@ -26,7 +27,7 @@ Eine eigenständige, datensparsame PHP-Webapp für die Anmeldung zu einem DJ-Wor
 
 1. Lade den Inhalt des Repos in ein eigenes Verzeichnis oder auf eine Subdomain.
 2. Wähle im KAS PHP 8.2 oder neuer und richte eine MariaDB-Datenbank sowie einen Mail-Absender ein.
-3. Öffne `setup.php` über HTTPS. Trage die Datenbankverbindung, öffentliche HTTPS-Adresse, Workshopdaten, Admin-Passwort, Versandart und Datenschutz-Kontakt ein.
+3. Öffne `setup.php` über HTTPS. Trage die Datenbankverbindung, öffentliche HTTPS-Adresse, Workshopdaten mit Zeitzone, Admin-Passwort, Versandart und Datenschutz-Kontakt ein.
 4. Prüfe den Mailversand im Adminbereich. Bei SMTP auf ALL-INKL ist der Host üblicherweise `KAS-Login.kasserver.com`; richte Host, Port und Verschlüsselung passend zum Mailkonto ein. Alternativ kann `mail()` gewählt werden.
 5. Setze nach erfolgreicher Installation die Schreibrechte für `config.php` auf das notwendige Minimum. Die Datei enthält Datenbank- und Mailzugangsdaten und ist durch `.htaccess` gegen direkten Webzugriff geschützt.
 6. Richte im KAS einen täglichen Cronjob mit der im Adminbereich angezeigten geheimen Purge-URL ein.

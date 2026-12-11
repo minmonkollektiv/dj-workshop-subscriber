@@ -1,6 +1,13 @@
 <?php
 declare(strict_types=1);
 
+const DEFAULT_TIMEZONE = 'Europe/Berlin';
+
+function validTimezone(string $timezone): bool
+{
+    return in_array($timezone, DateTimeZone::listIdentifiers(), true);
+}
+
 function validSchedule(
     string $date,
     string $time,
@@ -18,7 +25,8 @@ function validSchedule(
     }
 
     try {
-        $timezone = new DateTimeZone('Europe/Berlin');
+        // The workshop timezone: from $now when given, otherwise the configured default timezone.
+        $timezone = $now ? $now->getTimezone() : new DateTimeZone(date_default_timezone_get());
         $start = DateTimeImmutable::createFromFormat('!Y-m-d H:i', substr($date . ' ' . $time, 0, 16), $timezone);
         $errors = DateTimeImmutable::getLastErrors();
         if (!$start

@@ -20,7 +20,7 @@ $slots=slotStarts($event);
 $bookingRows=$db->query('SELECT dj_name,slot_start FROM bookings ORDER BY dj_name')->fetchAll();
 $booked=array_fill_keys(array_column($bookingRows,'slot_start'),true);
 $djNames=publicDjNames($event,$bookingRows);
-$canManage=$currentBooking&&currentTime()<new DateTimeImmutable($currentBooking['slot_start'],new DateTimeZone('Europe/Berlin'));
+$canManage=$currentBooking&&currentTime()<new DateTimeImmutable($currentBooking['slot_start'],appTimezone());
 ?>
 <!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#222"><title>Buchung verwalten · <?=h($event['title'])?></title><link rel="stylesheet" href="assets/app.css"><script defer src="assets/app.js"></script><script type="module" src="assets/manage-link.mjs"></script></head><body>
 <main class="wrap">
@@ -33,7 +33,7 @@ $canManage=$currentBooking&&currentTime()<new DateTimeImmutable($currentBooking[
 <div class="section-head"><div><h2>Dein gebuchter Slot</h2><p>Du bist mit deinem persönlichen Verwaltungslink angemeldet.</p></div><span class="step">ZUGANG BESTÄTIGT</span></div>
 <div class="booking-summary"><strong><?=h($currentBooking['dj_name'])?></strong><span><?=h(displayDate(substr($currentBooking['slot_start'],0,10)))?> · <?=h(formatSlot($currentBooking['slot_start']))?> Uhr</span></div>
 <?php if($canManage):?>
-<form method="post" action="index.php" class="inline-form"><input type="hidden" name="action" value="move"><?=csrfField()?><label for="slot_change">Neuen freien Slot wählen</label><select name="slot_start" id="slot_change" required><?php foreach($slots as $slot):if(isset($booked[$slot])&&$slot!==$currentBooking['slot_start'])continue;if(new DateTimeImmutable($slot,new DateTimeZone('Europe/Berlin'))<=currentTime())continue;?><option value="<?=h($slot)?>" <?=$slot===$currentBooking['slot_start']?'selected':''?>><?=h(displayDate(substr($slot,0,10)))?> · <?=h(formatSlot($slot))?> Uhr</option><?php endforeach;?></select><button class="button secondary" type="submit">Slot ändern</button></form>
+<form method="post" action="index.php" class="inline-form"><input type="hidden" name="action" value="move"><?=csrfField()?><label for="slot_change">Neuen freien Slot wählen</label><select name="slot_start" id="slot_change" required><?php foreach($slots as $slot):if(isset($booked[$slot])&&$slot!==$currentBooking['slot_start'])continue;if(new DateTimeImmutable($slot,appTimezone())<=currentTime())continue;?><option value="<?=h($slot)?>" <?=$slot===$currentBooking['slot_start']?'selected':''?>><?=h(displayDate(substr($slot,0,10)))?> · <?=h(formatSlot($slot))?> Uhr</option><?php endforeach;?></select><button class="button secondary" type="submit">Slot ändern</button></form>
 <form method="post" action="index.php" class="cancel-form" data-confirm="Buchung wirklich absagen?"><input type="hidden" name="action" value="cancel"><?=csrfField()?><button class="text-button danger" type="submit">Buchung absagen</button></form>
 <?php else:?><p class="hint">Änderungen sind nur bis zum Beginn des gebuchten Slots möglich.</p><?php endif;?>
 <?php else:?>
