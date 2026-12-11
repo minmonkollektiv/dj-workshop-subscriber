@@ -136,4 +136,33 @@ check(array_keys(LIVE_VISUAL_STYLES) === ['nebula', 'waves', 'particles', 'groov
 check(liveVisualSettings(['live_visuals' => ['enabled' => false, 'style' => 'waves', 'rotate' => true, 'mic' => false, 'mic_gain' => 250]]) === ['enabled' => false, 'style' => 'waves', 'rotate' => true, 'mic' => false, 'mic_gain' => 250], 'stored live visual settings are used');
 check(liveVisualSettings(['live_visuals' => ['mic_gain' => 9999]])['mic_gain'] === 400 && liveVisualSettings(['live_visuals' => ['mic_gain' => 0]])['mic_gain'] === 10, 'mic gain is kept between 10 and 400 %');
 
+// Signup stays open during the workshop while later slots remain.
+check(signupOpen($liveEvent, $at('09:00:00')), 'signup is open before the workshop');
+check(signupOpen($liveEvent, $at('10:15:00')), 'signup stays open after the first slot started while later slots remain');
+check(signupOpen($liveEvent, $at('11:59:00')), 'signup is open until the last slot starts');
+check(!signupOpen($liveEvent, $at('12:00:00')), 'signup closes when the last slot starts');
+check(!signupOpen($liveEvent, $at('12:45:00')), 'signup is closed after the workshop');
+
+// Calendar file for a booked slot.
+check(icsText("a;b,c\\d\ne") === 'a\;b\,c\\\\d\ne', 'calendar text escapes semicolons, commas, backslashes and line breaks');
+$folded = icsFold('DESCRIPTION:'.str_repeat('ä', 60));
+check(max(array_map('strlen', explode("\r\n", $folded))) <= 75 && str_replace("\r\n ", '', $folded) === 'DESCRIPTION:'.str_repeat('ä', 60), 'long calendar lines are folded at 75 octets without splitting characters');
+check(icsFold('SHORT:line') === 'SHORT:line', 'short calendar lines stay unchanged');
+$calEvent = ['title' => 'Open Decks', 'venue' => 'Club, Hinterhof; 2. Stock'] + $liveEvent;
+$ics = slotCalendar($calEvent, '2027-01-03 10:40:00', 'https://workshop.example.test/events/dj/index.php', new DateTimeImmutable('2026-12-11 12:00', new DateTimeZone('Europe/Berlin')));
+check(str_starts_with($ics, "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n") && str_ends_with($ics, "END:VCALENDAR\r\n"), 'calendar file is a VCALENDAR with CRLF line endings');
+check(str_contains($ics, "\r\nDTSTART:20270103T094000Z\r\n") && str_contains($ics, "\r\nDTEND:20270103T101000Z\r\n"), 'slot times are written in UTC from the configured timezone');
+check(str_contains($ics, "\r\nDTSTAMP:20261211T110000Z\r\n"), 'calendar stamp is in UTC');
+check(str_contains($ics, "\r\nLOCATION:Club\\, Hinterhof\\; 2. Stock\r\n"), 'venue is escaped in the location');
+check(str_contains($ics, "\r\nTRIGGER:-PT2H\r\n"), 'calendar entry carries a reminder two hours before');
+check(!str_contains($ics, 'manage') && !str_contains($ics, 'Side A'), 'calendar file holds no management link and no DJ name');
+check(slotCalendar($calEvent, '2027-01-03 10:40:00', 'https://a.test/index.php', new DateTimeImmutable('2026-01-01')) !== slotCalendar($calEvent, '2027-01-03 11:20:00', 'https://a.test/index.php', new DateTimeImmutable('2026-01-01')), 'each slot gets its own calendar entry');
+preg_match('/\r\nUID:([^\r]+)/', $ics, $uid);
+check(($uid[1] ?? '') !== '' && str_contains($ics, 'UID:'.$uid[1]) && str_ends_with($uid[1], '@workshop.example.test'), 'calendar UID is stable and uses the app host');
+check(!str_contains(slotCalendar(['venue' => ''] + $calEvent, '2027-01-03 10:40:00', 'https://a.test/', new DateTimeImmutable()), 'LOCATION:'), 'no location line without a venue');
+check(calendarUrl('2027-01-03 10:40:00') === 'calendar.php?slot=2027-01-03%2010%3A40%3A00', 'calendar link encodes the slot');
+$_SESSION = [];
+flash('ok', 'Gebucht', ['calendar' => '2027-01-03 10:40:00']);
+check(takeFlash() === ['kind' => 'ok', 'message' => 'Gebucht', 'calendar' => '2027-01-03 10:40:00'], 'flash messages can carry the booked slot for the calendar link');
+
 fwrite(STDOUT, "PHP helper tests passed.\n");
