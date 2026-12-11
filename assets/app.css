@@ -74,3 +74,7 @@ body{background:var(--bg);font-family:var(--sans)}
 @media print{@page{margin:14mm}.print-body,.print-sheet{background:#fff;padding:0;min-height:0;max-width:none}.print-actions{display:none}.print-table tr{break-inside:avoid}}
 /* Disabled form fields, e.g. SMTP settings while PHP mail() is selected */
 .field input:disabled,.field select:disabled{opacity:.4;cursor:not-allowed}.field:has(:disabled) label{opacity:.5}
+/* Lostopf (lottery mode): odds on the public page, pool count on the live view, checklist on the printout */
+.lottery-odds{font-size:13px;margin:0 0 8px}.lottery-odds strong{color:var(--lime);font-family:var(--mono);font-weight:500}.booking-form .form-grid{margin-top:18px}.lottery-status{margin:-4px 0 12px}.live-pool{margin:0;padding:0 0 0 2vw;align-self:start;font-size:clamp(14px,1.4vw,26px);color:#c3c6bb}.lottery-add{display:flex;align-items:end;gap:12px;margin:0 0 18px}.lottery-add .field{flex:1}.booking-status{font:11px var(--mono);color:var(--muted);white-space:nowrap;padding-bottom:12px}.booking-status.is-next{color:var(--lime)}
+.print-pool{margin-top:26px}.print-pool ul{list-style:none;margin:0;padding:0;columns:2;column-gap:28px}.print-pool li{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid #ddd;break-inside:avoid;font-size:14px}.print-check{width:14px;height:14px;border:1.5px solid #111;flex:none}
+.admin-booking-edit.is-name-only{grid-template-columns:1fr auto}
