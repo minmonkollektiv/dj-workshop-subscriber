@@ -39,8 +39,8 @@ jobs:
         with:
           node-version: 22
       - name: Check JavaScript syntax
-        run: node --check assets/app.js && node --check assets/manage-link.mjs && node --check assets/live.mjs && node --check tests/manage-link.test.mjs && node --check tests/live.test.mjs
+        run: node --check assets/app.js && node --check assets/manage-link.mjs && node --check assets/live.mjs && node --check assets/live-visuals.mjs && node --check tests/live-visuals.test.mjs && node --check tests/app.test.mjs && node --check tests/manage-link.test.mjs && node --check tests/live.test.mjs
       - name: Magic-link tests
         run: node tests/manage-link.test.mjs
       - name: Live board tests
-        run: node tests/live.test.mjs
+        run: node tests/live.test.mjs && node tests/live-visuals.test.mjs && node tests/app.test.mjs

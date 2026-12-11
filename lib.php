@@ -40,6 +40,10 @@ function currentTime():DateTimeImmutable{return new DateTimeImmutable('now',appT
 function adminStatsStartDate(?DateTimeImmutable $now=null):string{return($now??currentTime())->setTime(0,0)->modify('-29 days')->format('Y-m-d');}
 function eventEnd(array $event):DateTimeImmutable{$slots=slotStarts($event);return(new DateTimeImmutable(end($slots),appTimezone()))->modify('+'.(int)$event['duration_minutes'].' minutes');}
 function isPastPurgeDate(array $event):bool{return currentTime()>=eventEnd($event)->modify('+7 days');}
+/** Selectable live visuals; keys match SCENES in assets/live-visuals.mjs. */
+const LIVE_VISUAL_STYLES=['nebula'=>'Nebel','waves'=>'Wellen','particles'=>'Partikel','grooves'=>'Rillen','bars'=>'Spektrum','orbits'=>'Orbits','grid'=>'Raster','aurora'=>'Polarlicht','lissajous'=>'Lissajous','pulse'=>'Puls'];
+/** Live view background visuals (admin setting in config.php). Mic gain in percent, 10-400. */
+function liveVisualSettings(array $config):array{$v=(array)($config['live_visuals']??[]);$style=(string)($v['style']??'');return['enabled'=>(bool)($v['enabled']??true),'style'=>isset(LIVE_VISUAL_STYLES[$style])?$style:'nebula','rotate'=>(bool)($v['rotate']??false),'mic'=>(bool)($v['mic']??true),'mic_gain'=>max(10,min(400,(int)($v['mic_gain']??100)))];}
 /** Public pages show DJ names until the bookings are purged, seven days after the workshop. */
 function djNamesVisible(array $event):bool{return!isPastPurgeDate($event);}
 function publicDjNames(array $event,array $bookingRows):array{if(!djNamesVisible($event))return[];return array_values(array_unique(array_column($bookingRows,'dj_name')));}
