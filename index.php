@@ -2,9 +2,8 @@
 declare(strict_types=1);
 require __DIR__.'/lib.php';
 
-$event=workshop();
+$event=pageWorkshop();
 $db=db();
-runLotteryDraw($event);
 $lottery=isLottery($event);
 $notice=takeFlash();
 if($_SERVER['REQUEST_METHOD']==='POST'){
@@ -44,7 +43,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             if($q->rowCount()!==1){flash('error','Du wurdest bereits gezogen. Wende dich bei Fragen direkt an das Workshop-Team.');redirectTo('manage.php');}
             unset($_SESSION['manage_booking']);flash('ok','Du hast dich aus dem Lostopf abgemeldet.');redirectTo('index.php');
         }
-        if($booking['slot_start']===null||currentTime()>=new DateTimeImmutable($booking['slot_start'],appTimezone())){flash('error','Änderungen sind nur bis zum Beginn des gebuchten Slots möglich.');redirectTo('manage.php');}
+        if(!bookingChangeable($event,$booking)){flash('error','Änderungen sind nur bis zum Beginn des gebuchten Slots möglich.');redirectTo('manage.php');}
         if($action==='cancel'){
             $db->prepare('DELETE FROM bookings WHERE id=?')->execute([$booking['id']]);
             unset($_SESSION['manage_booking']);flash('ok','Deine Buchung wurde abgesagt.');redirectTo('index.php');
@@ -97,8 +96,8 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
 }
 $event=workshop();
 $slots=slotStarts($event);
-$bookingRows=$db->query('SELECT slot_start FROM bookings')->fetchAll();
-$booked=array_fill_keys(array_filter(array_column($bookingRows,'slot_start'),'is_string'),true);
+$bookingRows=bookingRows();
+$booked=djBySlot($bookingRows);
 $freeCount=0;foreach($slots as $slot)if(!isset($booked[$slot])&&new DateTimeImmutable($slot,appTimezone())>currentTime())$freeCount++;
 $canSignup=signupOpen($event)&&!isPastPurgeDate($event);
 if($lottery){

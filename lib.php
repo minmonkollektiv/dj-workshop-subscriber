@@ -180,13 +180,24 @@ function adminStatsStartDate(?DateTimeImmutable $now = null): string {
     return ($now ?? currentTime())->setTime(0, 0)->modify('-29 days')->format('Y-m-d');
 }
 
+function slotEnd(string $slot, array $event): DateTimeImmutable {
+    return (new DateTimeImmutable($slot, appTimezone()))->modify('+'.(int) $event['duration_minutes'].' minutes');
+}
+
 function eventEnd(array $event): DateTimeImmutable {
     $slots = slotStarts($event);
-    return (new DateTimeImmutable(end($slots), appTimezone()))->modify('+'.(int) $event['duration_minutes'].' minutes');
+    return slotEnd(end($slots), $event);
 }
 
 function isPastPurgeDate(array $event): bool {
     return currentTime() >= eventEnd($event)->modify('+7 days');
+}
+
+/** The workshop is running from the start of the first slot until the last slot ends. */
+function workshopRunning(array $event, DateTimeImmutable $now): bool {
+    $slots = slotStarts($event);
+    if (!$slots) return false;
+    return $now >= new DateTimeImmutable($slots[0], appTimezone()) && $now < eventEnd($event);
 }
 
 /** Signup stays open while at least one slot has not started yet, also during the workshop. */
@@ -233,11 +244,9 @@ function publicDjNames(array $event, array $bookingRows): array {
 function slotBoard(array $event, array $djBySlot, DateTimeImmutable $now, int $laterLimit = 3): array {
     $tz = appTimezone();
     $now = $now->setTimezone($tz);
-    $duration = (int) $event['duration_minutes'];
     $slots = [];
     foreach (slotStarts($event) as $start) {
-        $startAt = new DateTimeImmutable($start, $tz);
-        $slots[] = ['start' => $startAt, 'end' => $startAt->modify('+' . $duration . ' minutes'), 'dj' => $djBySlot[$start] ?? null];
+        $slots[] = ['start' => new DateTimeImmutable($start, $tz), 'end' => slotEnd($start, $event)->setTimezone($tz), 'dj' => $djBySlot[$start] ?? null];
     }
     $board = ['state' => 'after', 'current' => null, 'next' => null, 'later' => [], 'countdown_to' => null];
     if (!$slots) return $board;
@@ -299,28 +308,35 @@ function lotteryDrawSlot(array $event, DateTimeImmutable $now): ?string {
 }
 
 /**
- * Slots due for a draw at $now: a running slot without a DJ (catch-up, e.g. when no page was loaded
- * during its draw window) and the slot whose regular draw window is open.
+ * Until when a slot can still get a DJ from the pool: before it starts as usual, and while running only
+ * during its first half (catch-up). Later, a latecomer would get a turn that is practically over.
+ */
+function lotteryCatchUpEnd(string $slot, array $event): DateTimeImmutable {
+    $halfSeconds = intdiv((int) $event['duration_minutes'] * 60, 2);
+    return (new DateTimeImmutable($slot, appTimezone()))->modify('+'.$halfSeconds.' seconds');
+}
+
+/**
+ * Slots due for a draw at $now: a running slot without a DJ in its first half (catch-up, e.g. when no
+ * page was loaded during its draw window) and the slot whose regular draw window is open.
  */
 function lotteryDueSlots(array $event, DateTimeImmutable $now): array {
     $tz = appTimezone();
     $due = [];
     foreach (slotStarts($event) as $slot) {
         $start = new DateTimeImmutable($slot, $tz);
-        if ($start <= $now && $now < $start->modify('+'.(int) $event['duration_minutes'].' minutes')) $due[] = $slot;
+        if ($start <= $now && $now < lotteryCatchUpEnd($slot, $event)) $due[] = $slot;
     }
     $next = lotteryDrawSlot($event, $now);
     if ($next !== null) $due[] = $next;
     return $due;
 }
 
-/** Slots that can still get a DJ from the pool: nobody drawn for them and not over yet (running slots catch up). */
+/** Slots that can still get a DJ from the pool: nobody drawn for them and before their catch-up end. */
 function lotteryOpenSlots(array $event, array $drawnSlots, DateTimeImmutable $now): int {
-    $tz = appTimezone();
     $open = 0;
     foreach (slotStarts($event) as $slot) {
-        $end = (new DateTimeImmutable($slot, $tz))->modify('+'.(int) $event['duration_minutes'].' minutes');
-        if (!in_array($slot, $drawnSlots, true) && $now < $end) $open++;
+        if (!in_array($slot, $drawnSlots, true) && $now < lotteryCatchUpEnd($slot, $event)) $open++;
     }
     return $open;
 }
@@ -334,9 +350,8 @@ function lotteryChance(int $openSlots, int $poolSize): ?int {
 /** 'pool' (not drawn yet), 'next' (drawn, slot not started), 'playing' or 'played'. */
 function lotteryStatus(?string $slotStart, array $event, DateTimeImmutable $now): string {
     if ($slotStart === null) return 'pool';
-    $start = new DateTimeImmutable($slotStart, appTimezone());
-    if ($now < $start) return 'next';
-    return $now < $start->modify('+'.(int) $event['duration_minutes'].' minutes') ? 'playing' : 'played';
+    if ($now < new DateTimeImmutable($slotStart, appTimezone())) return 'next';
+    return $now < slotEnd($slotStart, $event) ? 'playing' : 'played';
 }
 
 /** Picks one id at random; $random is injectable for tests and defaults to the CSPRNG random_int(). */
@@ -351,18 +366,17 @@ function lotteryPick(array $ids, ?callable $random = null): ?int {
  * then the next one. Runs on ordinary page requests (the live view polls every 15 s), so no cron job is
  * needed. The workshop row lock keeps simultaneous requests from drawing twice.
  */
-function runLotteryDraw(array $event, ?DateTimeImmutable $now = null): void {
+function runLotteryDraw(array $event, ?DateTimeImmutable $now = null, ?array $onlySlots = null): void {
     if (!isLottery($event)) return;
     $due = lotteryDueSlots($event, $now ?? currentTime());
+    if ($onlySlots !== null) $due = array_values(array_intersect($due, $onlySlots));
     if (!$due) return;
     $p = db();
+    // Cheap pre-check without a lock (this runs on every poll): nothing to do while the due slots are taken or the pool is empty.
+    $slotStarts = $p->query('SELECT slot_start FROM bookings')->fetchAll(PDO::FETCH_COLUMN);
+    $empty = array_values(array_diff($due, $slotStarts));
+    if (!$empty || !in_array(null, $slotStarts, true)) return;
     $taken = $p->prepare('SELECT COUNT(*) FROM bookings WHERE slot_start=?');
-    $empty = array_values(array_filter($due, function (string $slot) use ($taken) {
-        $taken->execute([$slot]);
-        return (int) $taken->fetchColumn() === 0;
-    }));
-    if (!$empty) return;
-    if ((int) $p->query('SELECT COUNT(*) FROM bookings WHERE slot_start IS NULL')->fetchColumn() === 0) return;
     $p->beginTransaction();
     try {
         $p->query('SELECT id FROM workshop WHERE id=1 FOR UPDATE')->fetch();
@@ -381,9 +395,61 @@ function runLotteryDraw(array $event, ?DateTimeImmutable $now = null): void {
     }
 }
 
+/**
+ * The automatic draw on ordinary page requests must never break the page (above all the live view at
+ * the decks): a failed draw, e.g. a lock wait timeout, is logged and retried on the next request.
+ */
+function tryLotteryDraw(array $event, ?DateTimeImmutable $now = null): void {
+    try {
+        runLotteryDraw($event, $now);
+    } catch (Throwable $e) {
+        error_log('Lostopf: Ziehung fehlgeschlagen, wird beim nächsten Aufruf wiederholt: '.$e->getMessage());
+    }
+}
+
+/**
+ * Workshop row for a page request, after the automatic Lostopf draw. Pages use this instead of workshop()
+ * so none of them shows the state from before a due draw. (Not inside workshop() itself: that is also
+ * called inside the admin's own transactions.)
+ */
+function pageWorkshop(?DateTimeImmutable $now = null): array {
+    $event = workshop();
+    if (schemaIsCurrent()) tryLotteryDraw($event, $now);
+    return $event;
+}
+
+/** All bookings as dj_name/slot_start rows, sorted by name; slot_start is null for Lostopf entries not drawn yet. */
+function bookingRows(): array {
+    return db()->query('SELECT dj_name,slot_start FROM bookings ORDER BY dj_name')->fetchAll();
+}
+
+/** Slot => DJ name for the bookings that have a slot (booked, or drawn from the Lostopf). */
+function djBySlot(array $bookingRows): array {
+    return array_column(array_filter($bookingRows, fn (array $b) => $b['slot_start'] !== null), 'dj_name', 'slot_start');
+}
+
+/** Names still in the Lostopf, i.e. not drawn yet. */
+function lotteryPoolNames(array $bookingRows): array {
+    return array_values(array_column(array_filter($bookingRows, fn (array $b) => $b['slot_start'] === null), 'dj_name'));
+}
+
+/** Lostopf: once a DJ has been drawn, the schedule (date, times, slots) is fixed. */
+function lotteryScheduleFixed(array $event, array $bookingRows): bool {
+    return isLottery($event) && djBySlot($bookingRows) !== [];
+}
+
+/**
+ * Whether the participant may still change their booking themselves: a Lostopf entry can be withdrawn
+ * until it is drawn; a booked slot can be moved or cancelled until it starts.
+ */
+function bookingChangeable(array $event, array $booking, ?DateTimeImmutable $now = null): bool {
+    if (isLottery($event)) return $booking['slot_start'] === null;
+    return $booking['slot_start'] !== null && ($now ?? currentTime()) < new DateTimeImmutable($booking['slot_start'], appTimezone());
+}
+
 /** Pool size, open slots and chance for the public page, the manage page and the admin panel. */
 function lotterySummary(array $event, array $bookingRows, DateTimeImmutable $now): array {
-    $drawn = array_values(array_filter(array_column($bookingRows, 'slot_start'), fn ($v) => $v !== null));
+    $drawn = array_keys(djBySlot($bookingRows));
     $pool = count($bookingRows) - count($drawn);
     $open = lotteryOpenSlots($event, $drawn, $now);
     return ['pool' => $pool, 'open' => $open, 'drawn' => count($drawn), 'chance' => lotteryChance($open, $pool), 'accepting' => $open > 0];
@@ -418,7 +484,7 @@ function icsFold(string $line): string {
 function slotCalendar(array $event, string $slot, string $url, DateTimeImmutable $stamp): string {
     $utc = new DateTimeZone('UTC');
     $start = new DateTimeImmutable($slot, appTimezone());
-    $end = $start->modify('+'.(int) $event['duration_minutes'].' minutes');
+    $end = slotEnd($slot, $event);
     $host = (string) (parse_url($url, PHP_URL_HOST) ?: 'dj-workshop');
     $title = (string) $event['title'];
     $venue = (string) ($event['venue'] ?? '');
