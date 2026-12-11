@@ -50,4 +50,35 @@ check(validHttpUrl('https://maps.example.test/place'), 'HTTP(S) venue URL is acc
 check(!validHttpUrl('javascript:alert(1)'), 'non-HTTP venue URL is rejected');
 check(!validHttpUrl('https://user:pass@example.test/'), 'venue URL with embedded credentials is rejected');
 
+// db() must stay a plain connection helper: no per-request schema inspection or DDL.
+$dbFunction = new ReflectionFunction('db');
+$dbSource = implode('', array_slice(file($dbFunction->getFileName()), $dbFunction->getStartLine() - 1, $dbFunction->getEndLine() - $dbFunction->getStartLine() + 1));
+check(stripos($dbSource, 'ALTER') === false, 'db() does not run ALTER TABLE on every request');
+check(stripos($dbSource, 'SHOW COLUMNS') === false, 'db() does not inspect columns on every request');
+
+$currentColumns = ['id', 'title', 'claim', 'description', 'venue', 'venue_url', 'venue_site_url', 'workshop_date'];
+check(schemaMigrations($currentColumns) === [], 'current schema needs no migration');
+$legacyMigrations = schemaMigrations(['id', 'title', 'description', 'venue', 'venue_url', 'workshop_date']);
+check(count($legacyMigrations) === 2, 'legacy schema gets both missing columns');
+check(str_contains($legacyMigrations[0], 'ADD COLUMN claim') && str_contains($legacyMigrations[1], 'ADD COLUMN venue_site_url'), 'migrations add claim and venue_site_url');
+check(count(schemaMigrations(['id', 'title', 'claim', 'venue_url'])) === 1, 'only missing columns are migrated');
+
+check(!schemaIsCurrent(), 'install without stored schema version is treated as outdated');
+$GLOBALS['config']['schema_version'] = SCHEMA_VERSION;
+check(schemaIsCurrent(), 'install with current schema version needs no upgrade');
+check(str_contains((string) file_get_contents(__DIR__ . '/../setup.php'), "'schema_version'=>" . SCHEMA_VERSION . ','), 'setup records the current schema version');
+
+$legacyWorkshop = withWorkshopDefaults(['title' => 'Old']);
+check($legacyWorkshop['claim'] === 'Just Vinyl.' && $legacyWorkshop['venue_site_url'] === '', 'legacy workshop row gets defaults for new columns');
+check(withWorkshopDefaults(['claim' => 'Mine', 'venue_site_url' => 'https://x.test'])['claim'] === 'Mine', 'stored workshop values win over defaults');
+
+$bookingRows = [
+    ['dj_name' => 'Side A', 'slot_start' => '2099-01-03 10:00:00'],
+    ['dj_name' => 'Side B', 'slot_start' => '2099-01-03 10:40:00'],
+];
+$futureEvent = ['workshop_date' => '2099-01-03', 'start_time' => '10:00:00', 'slot_count' => 3, 'duration_minutes' => 30, 'break_minutes' => 10];
+$pastEvent = ['workshop_date' => '2000-01-03'] + $futureEvent;
+check(publicDjNames($futureEvent, $bookingRows) === ['Side A', 'Side B'], 'DJ names are listed before the purge date');
+check(publicDjNames($pastEvent, $bookingRows) === [], 'DJ names are hidden once the event is past its purge date');
+
 fwrite(STDOUT, "PHP helper tests passed.\n");

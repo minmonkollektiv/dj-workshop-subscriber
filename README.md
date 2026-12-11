@@ -33,6 +33,8 @@ Eine eigenständige, datensparsame PHP-Webapp für die Anmeldung zu einem DJ-Wor
 
 Der Setup-Assistent sperrt sich nach der Einrichtung. Workshop-Titel, Ort, Datum und Zeitplan lassen sich anschließend im Adminbereich ändern.
 
+Bei einem Update einer bestehenden Installation ergänzt die App fehlende Datenbankspalten einmalig, sobald sich der Admin anmeldet, und vermerkt die Schemaversion in `config.php`. Öffentliche Seiten ändern das Schema nie. Der Datenbanknutzer braucht dafür einmalig ALTER-Rechte; fehlen sie, zeigt der Adminbereich einen Hinweis.
+
 ## Buchung und Verwaltung
 
 Teilnehmende wählen einen freien Slot und geben einen DJ-Namen an. Die E-Mail-Adresse ist optional. Wird sie angegeben, sendet die App den Verwaltungslink, speichert die Adresse aber nicht in MariaDB. Der Link enthält das Zugriffstoken im URL-Fragment; beim Öffnen tauscht die App es per POST gegen eine Sitzung ein. Ohne E-Mail muss der angezeigte Verwaltungscode sicher aufbewahrt werden.

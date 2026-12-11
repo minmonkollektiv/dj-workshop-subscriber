@@ -19,7 +19,7 @@ if($currentBooking&&isPastPurgeDate($event)){
 $slots=slotStarts($event);
 $bookingRows=$db->query('SELECT dj_name,slot_start FROM bookings ORDER BY dj_name')->fetchAll();
 $booked=array_fill_keys(array_column($bookingRows,'slot_start'),true);
-$djNames=array_values(array_unique(array_column($bookingRows,'dj_name')));
+$djNames=publicDjNames($event,$bookingRows);
 $canManage=$currentBooking&&currentTime()<new DateTimeImmutable($currentBooking['slot_start'],new DateTimeZone('Europe/Berlin'));
 ?>
 <!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#222"><title>Buchung verwalten · <?=h($event['title'])?></title><link rel="stylesheet" href="assets/app.css"><script defer src="assets/app.js"></script><script type="module" src="assets/manage-link.mjs"></script></head><body>
