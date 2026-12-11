@@ -17,6 +17,8 @@ file_put_contents($testDir . '/config.php', '<?php return ' . var_export([
     'app_key' => str_repeat('k', 32),
     'timezone' => 'Europe/Berlin',
     'base_url' => 'https://workshop.example.test/events/dj',
+    // No database is reachable in tests: db() fails, which the draw wrapper test relies on.
+    'db_host' => '127.0.0.1', 'db_name' => 'djws_test_unreachable', 'db_user' => 'nobody', 'db_pass' => '',
     'mail' => [],
 ], true) . ';');
 require $testDir . '/lib.php';
@@ -166,10 +168,19 @@ check(lotteryOpenSlots($liveEvent, ['2027-01-03 10:00:00'], $at('09:30:00')) ===
 check(lotteryOpenSlots($liveEvent, ['2027-01-03 10:00:00', '2027-01-03 10:40:00'], $at('10:05:00')) === 2, 'during the workshop only slots still to be drawn count');
 check(lotteryOpenSlots($liveEvent, [], $at('11:30:00')) === 2, 'a running slot without a DJ is still open for the catch-up draw');
 check(lotteryOpenSlots($liveEvent, [], $at('11:55:00')) === 1, 'a slot that is over is not open any more');
+check(lotteryOpenSlots($liveEvent, [], $at('11:35:00')) === 1, 'a running slot is only open during its first half');
+check(lotteryCatchUpEnd('2027-01-03 11:20:00', $liveEvent) == $at('11:35:00'), 'the catch-up ends halfway through the slot');
 check(lotteryDueSlots($liveEvent, $at('09:30:00')) === ['2027-01-03 10:00:00'], 'before the start only the first slot is due');
 check(lotteryDueSlots($liveEvent, $at('10:05:00')) === ['2027-01-03 10:00:00', '2027-01-03 10:40:00'], 'a running slot is due for catch-up before the next one');
 check(lotteryDueSlots($liveEvent, $at('10:35:00')) === ['2027-01-03 10:40:00'], 'during a break only the next slot is due');
-check(lotteryDueSlots($liveEvent, $at('12:10:00')) === ['2027-01-03 12:00:00'] && lotteryDueSlots($liveEvent, $at('12:30:00')) === [], 'nothing is due after the last slot');
+check(lotteryDueSlots($liveEvent, $at('10:14:59')) === ['2027-01-03 10:00:00', '2027-01-03 10:40:00'] && lotteryDueSlots($liveEvent, $at('10:15:00')) === ['2027-01-03 10:40:00'], 'a running slot is no longer caught up after its first half');
+check(lotteryDueSlots($liveEvent, $at('12:10:00')) === ['2027-01-03 12:00:00'] && lotteryDueSlots($liveEvent, $at('12:20:00')) === [], 'nothing is due after the last catch-up');
+$logFile = $testDir . '/error.log';
+$previousLog = ini_set('error_log', $logFile);
+$threw = false;
+try { tryLotteryDraw(['booking_mode' => 'lottery'] + $liveEvent, $at('09:30:00')); } catch (Throwable $e) { $threw = true; }
+ini_set('error_log', (string) $previousLog);
+check(!$threw && str_contains((string) @file_get_contents($logFile), 'Lostopf: Ziehung fehlgeschlagen'), 'a failed draw is logged instead of breaking the page');
 check(lotteryChance(8, 12) === 67 && lotteryChance(3, 12) === 25, 'chance is open slots divided by the pool, rounded');
 check(lotteryChance(8, 4) === 100 && lotteryChance(0, 5) === 0, 'chance is capped at 100 % and reaches 0 % when all slots are drawn');
 check(lotteryChance(3, 0) === null, 'no chance without a pool');

@@ -4,7 +4,7 @@ require __DIR__.'/lib.php';
 
 $event=workshop();
 $db=db();
-runLotteryDraw($event);
+tryLotteryDraw($event);
 $lottery=isLottery($event);
 $notice=takeFlash();
 if($_SERVER['REQUEST_METHOD']==='POST'){

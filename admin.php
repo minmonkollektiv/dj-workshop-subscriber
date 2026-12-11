@@ -120,7 +120,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
                 $s=$pdo->prepare('SELECT * FROM bookings WHERE id=?');$s->execute([(int)($_POST['booking_id']??0)]);$b=$s->fetch();
                 if(!isLottery($ev)||!$b||lotteryStatus($b['slot_start'],$ev,currentTime())!=='next')throw new RuntimeException('Neu ziehen geht nur für den DJ, der als Nächstes dran ist.');
                 $pdo->prepare('DELETE FROM bookings WHERE id=?')->execute([$b['id']]);
-                runLotteryDraw($ev);
+                runLotteryDraw($ev,null,[$b['slot_start']]); // only this slot, not an empty running one
                 $s=$pdo->prepare('SELECT dj_name FROM bookings WHERE slot_start=?');$s->execute([$b['slot_start']]);$drawn=$s->fetchColumn();
                 flash('ok',$drawn!==false?$b['dj_name'].' ist raus. Neu gezogen: '.$drawn.'.':$b['dj_name'].' ist raus. Der Lostopf ist leer; der Slot wird gezogen, sobald sich jemand einträgt.');
                 redirectTo('admin.php?view=day#bookings');
@@ -175,7 +175,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
     }
 }
 $event=workshop();
-if(adminLoggedIn()&&schemaIsCurrent())runLotteryDraw($event);
+if(adminLoggedIn()&&schemaIsCurrent())tryLotteryDraw($event);
 $lottery=isLottery($event);
 $bookings=$pdo->query('SELECT * FROM bookings ORDER BY slot_start IS NULL,slot_start,id')->fetchAll();
 $lotto=$lottery?lotterySummary($event,$bookings,currentTime()):null;

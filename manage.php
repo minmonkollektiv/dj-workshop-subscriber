@@ -3,7 +3,7 @@ declare(strict_types=1);
 require __DIR__.'/lib.php';
 $event=workshop();
 $db=db();
-runLotteryDraw($event);
+tryLotteryDraw($event);
 $lottery=isLottery($event);
 $notice=takeFlash();
 $session=$_SESSION['manage_booking']??null;

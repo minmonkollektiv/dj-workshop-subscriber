@@ -7,7 +7,7 @@ header('Permissions-Policy: camera=(), microphone=(self), geolocation=()');
 // Public projector view: current and next DJ slots, computed from the server clock.
 $event=workshop();
 $now=currentTime();
-runLotteryDraw($event,$now);
+tryLotteryDraw($event,$now);
 $lottery=isLottery($event);
 $djBySlot=djNamesVisible($event)?array_column(db()->query('SELECT dj_name,slot_start FROM bookings WHERE slot_start IS NOT NULL')->fetchAll(),'dj_name','slot_start'):[];
 // Lostopf: later slots are not known yet, so the board shows how many DJs are still in the pool instead.

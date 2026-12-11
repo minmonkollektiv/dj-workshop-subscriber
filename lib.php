@@ -306,28 +306,35 @@ function lotteryDrawSlot(array $event, DateTimeImmutable $now): ?string {
 }
 
 /**
- * Slots due for a draw at $now: a running slot without a DJ (catch-up, e.g. when no page was loaded
- * during its draw window) and the slot whose regular draw window is open.
+ * Until when a slot can still get a DJ from the pool: before it starts as usual, and while running only
+ * during its first half (catch-up). Later, a latecomer would get a turn that is practically over.
+ */
+function lotteryCatchUpEnd(string $slot, array $event): DateTimeImmutable {
+    $halfSeconds = intdiv((int) $event['duration_minutes'] * 60, 2);
+    return (new DateTimeImmutable($slot, appTimezone()))->modify('+'.$halfSeconds.' seconds');
+}
+
+/**
+ * Slots due for a draw at $now: a running slot without a DJ in its first half (catch-up, e.g. when no
+ * page was loaded during its draw window) and the slot whose regular draw window is open.
  */
 function lotteryDueSlots(array $event, DateTimeImmutable $now): array {
     $tz = appTimezone();
     $due = [];
     foreach (slotStarts($event) as $slot) {
         $start = new DateTimeImmutable($slot, $tz);
-        if ($start <= $now && $now < $start->modify('+'.(int) $event['duration_minutes'].' minutes')) $due[] = $slot;
+        if ($start <= $now && $now < lotteryCatchUpEnd($slot, $event)) $due[] = $slot;
     }
     $next = lotteryDrawSlot($event, $now);
     if ($next !== null) $due[] = $next;
     return $due;
 }
 
-/** Slots that can still get a DJ from the pool: nobody drawn for them and not over yet (running slots catch up). */
+/** Slots that can still get a DJ from the pool: nobody drawn for them and before their catch-up end. */
 function lotteryOpenSlots(array $event, array $drawnSlots, DateTimeImmutable $now): int {
-    $tz = appTimezone();
     $open = 0;
     foreach (slotStarts($event) as $slot) {
-        $end = (new DateTimeImmutable($slot, $tz))->modify('+'.(int) $event['duration_minutes'].' minutes');
-        if (!in_array($slot, $drawnSlots, true) && $now < $end) $open++;
+        if (!in_array($slot, $drawnSlots, true) && $now < lotteryCatchUpEnd($slot, $event)) $open++;
     }
     return $open;
 }
@@ -358,9 +365,10 @@ function lotteryPick(array $ids, ?callable $random = null): ?int {
  * then the next one. Runs on ordinary page requests (the live view polls every 15 s), so no cron job is
  * needed. The workshop row lock keeps simultaneous requests from drawing twice.
  */
-function runLotteryDraw(array $event, ?DateTimeImmutable $now = null): void {
+function runLotteryDraw(array $event, ?DateTimeImmutable $now = null, ?array $onlySlots = null): void {
     if (!isLottery($event)) return;
     $due = lotteryDueSlots($event, $now ?? currentTime());
+    if ($onlySlots !== null) $due = array_values(array_intersect($due, $onlySlots));
     if (!$due) return;
     $p = db();
     $taken = $p->prepare('SELECT COUNT(*) FROM bookings WHERE slot_start=?');
@@ -385,6 +393,18 @@ function runLotteryDraw(array $event, ?DateTimeImmutable $now = null): void {
     } catch (Throwable $e) {
         if ($p->inTransaction()) $p->rollBack();
         throw $e;
+    }
+}
+
+/**
+ * The automatic draw on ordinary page requests must never break the page (above all the live view at
+ * the decks): a failed draw, e.g. a lock wait timeout, is logged and retried on the next request.
+ */
+function tryLotteryDraw(array $event, ?DateTimeImmutable $now = null): void {
+    try {
+        runLotteryDraw($event, $now);
+    } catch (Throwable $e) {
+        error_log('Lostopf: Ziehung fehlgeschlagen, wird beim nächsten Aufruf wiederholt: '.$e->getMessage());
     }
 }
 
