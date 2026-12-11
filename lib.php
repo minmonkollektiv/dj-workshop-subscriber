@@ -45,6 +45,47 @@ function currentTime():DateTimeImmutable{return new DateTimeImmutable('now',new 
 function adminStatsStartDate(?DateTimeImmutable $now=null):string{return($now??currentTime())->setTime(0,0)->modify('-29 days')->format('Y-m-d');}
 function isPastPurgeDate(array $event):bool{$tz=new DateTimeZone($GLOBALS['config']['timezone']??'Europe/Berlin');$start=new DateTimeImmutable($event['workshop_date'].' '.$event['start_time'],$tz);$minutes=((int)$event['slot_count']-1)*((int)$event['duration_minutes']+(int)$event['break_minutes'])+(int)$event['duration_minutes'];$end=$start->modify('+'.$minutes.' minutes');return currentTime()>=$end->modify('+7 days');}
 function publicDjNames(array $event,array $bookingRows):array{if(isPastPurgeDate($event))return[];return array_values(array_unique(array_column($bookingRows,'dj_name')));}
+/**
+ * Live board for the projector view: which slot is running now and what comes next, based on $now.
+ * DJ names are only returned while the workshop has not ended yet.
+ */
+function slotBoard(array $event, array $djBySlot, DateTimeImmutable $now, int $laterLimit = 3): array {
+    $tz = new DateTimeZone($GLOBALS['config']['timezone'] ?? 'Europe/Berlin');
+    $now = $now->setTimezone($tz);
+    $duration = (int) $event['duration_minutes'];
+    $slots = [];
+    foreach (slotStarts($event) as $start) {
+        $startAt = new DateTimeImmutable($start, $tz);
+        $slots[] = ['start' => $startAt, 'end' => $startAt->modify('+' . $duration . ' minutes'), 'dj' => $djBySlot[$start] ?? null];
+    }
+    $board = ['state' => 'after', 'current' => null, 'next' => null, 'later' => [], 'countdown_to' => null,
+        'first_start' => $slots[0]['start'] ?? null, 'event_end' => $slots ? end($slots)['end'] : null];
+    if (!$slots || $now >= $board['event_end']) return $board;
+    $nextIndex = null;
+    foreach ($slots as $i => $slot) {
+        if ($slot['start'] <= $now && $now < $slot['end']) $board['current'] = $slot;
+        if ($nextIndex === null && $slot['start'] > $now) $nextIndex = $i;
+    }
+    if ($nextIndex !== null) {
+        $board['next'] = $slots[$nextIndex];
+        $board['later'] = array_slice($slots, $nextIndex + 1, $laterLimit);
+    }
+    if ($board['current']) {
+        $board['state'] = 'running';
+        $board['countdown_to'] = $board['current']['end'];
+    } else {
+        $board['state'] = $now < $board['first_start'] ? 'before' : 'break';
+        $board['countdown_to'] = $board['next']['start'];
+    }
+    return $board;
+}
+function formatRemaining(int $seconds): string {
+    $seconds = max(0, $seconds);
+    $h = intdiv($seconds, 3600);
+    $m = intdiv($seconds % 3600, 60);
+    $s = $seconds % 60;
+    return $h > 0 ? sprintf('%d:%02d:%02d', $h, $m, $s) : sprintf('%02d:%02d', $m, $s);
+}
 function recordAdminAccess(bool $ok):void{$s=db()->prepare('INSERT INTO admin_access_stats(access_day,success_count,failure_count) VALUES(?,?,?) ON DUPLICATE KEY UPDATE success_count=success_count+VALUES(success_count),failure_count=failure_count+VALUES(failure_count)');$s->execute([currentTime()->format('Y-m-d'),$ok?1:0,$ok?0:1]);}
 function clientIpHash():string{global $config;return hash_hmac('sha256',(string)($_SERVER['REMOTE_ADDR']??'unknown'),(string)$config['app_key']);}
 function mayAttemptAdminLogin():bool{$s=db()->prepare('SELECT COUNT(*) FROM admin_rate_limits WHERE ip_hash=? AND attempted_at>=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 15 MINUTE)');$s->execute([clientIpHash()]);return(int)$s->fetchColumn()<5;}
