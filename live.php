@@ -5,13 +5,13 @@ require __DIR__.'/lib.php';
 // The live view may use the microphone for its visuals (analysed locally only); every other page keeps it blocked.
 header('Permissions-Policy: camera=(), microphone=(self), geolocation=()');
 // Public projector view: current and next DJ slots, computed from the server clock.
-$event=workshop();
 $now=currentTime();
-tryLotteryDraw($event,$now);
+$event=pageWorkshop($now);
 $lottery=isLottery($event);
-$djBySlot=djNamesVisible($event)?array_column(db()->query('SELECT dj_name,slot_start FROM bookings WHERE slot_start IS NOT NULL')->fetchAll(),'dj_name','slot_start'):[];
+$bookingRows=bookingRows();
+$djBySlot=djNamesVisible($event)?djBySlot($bookingRows):[];
 // Lostopf: later slots are not known yet, so the board shows how many DJs are still in the pool instead.
-$poolSize=$lottery?(int)db()->query('SELECT COUNT(*) FROM bookings WHERE slot_start IS NULL')->fetchColumn():0;
+$poolSize=$lottery?count(lotteryPoolNames($bookingRows)):0;
 $board=slotBoard($event,$djBySlot,$now);
 $visuals=liveVisualSettings($config);
 // The client clock only ticks between refreshes; it is re-synced to the server time on every refresh.

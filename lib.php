@@ -180,9 +180,13 @@ function adminStatsStartDate(?DateTimeImmutable $now = null): string {
     return ($now ?? currentTime())->setTime(0, 0)->modify('-29 days')->format('Y-m-d');
 }
 
+function slotEnd(string $slot, array $event): DateTimeImmutable {
+    return (new DateTimeImmutable($slot, appTimezone()))->modify('+'.(int) $event['duration_minutes'].' minutes');
+}
+
 function eventEnd(array $event): DateTimeImmutable {
     $slots = slotStarts($event);
-    return (new DateTimeImmutable(end($slots), appTimezone()))->modify('+'.(int) $event['duration_minutes'].' minutes');
+    return slotEnd(end($slots), $event);
 }
 
 function isPastPurgeDate(array $event): bool {
@@ -240,11 +244,9 @@ function publicDjNames(array $event, array $bookingRows): array {
 function slotBoard(array $event, array $djBySlot, DateTimeImmutable $now, int $laterLimit = 3): array {
     $tz = appTimezone();
     $now = $now->setTimezone($tz);
-    $duration = (int) $event['duration_minutes'];
     $slots = [];
     foreach (slotStarts($event) as $start) {
-        $startAt = new DateTimeImmutable($start, $tz);
-        $slots[] = ['start' => $startAt, 'end' => $startAt->modify('+' . $duration . ' minutes'), 'dj' => $djBySlot[$start] ?? null];
+        $slots[] = ['start' => new DateTimeImmutable($start, $tz), 'end' => slotEnd($start, $event)->setTimezone($tz), 'dj' => $djBySlot[$start] ?? null];
     }
     $board = ['state' => 'after', 'current' => null, 'next' => null, 'later' => [], 'countdown_to' => null];
     if (!$slots) return $board;
@@ -348,9 +350,8 @@ function lotteryChance(int $openSlots, int $poolSize): ?int {
 /** 'pool' (not drawn yet), 'next' (drawn, slot not started), 'playing' or 'played'. */
 function lotteryStatus(?string $slotStart, array $event, DateTimeImmutable $now): string {
     if ($slotStart === null) return 'pool';
-    $start = new DateTimeImmutable($slotStart, appTimezone());
-    if ($now < $start) return 'next';
-    return $now < $start->modify('+'.(int) $event['duration_minutes'].' minutes') ? 'playing' : 'played';
+    if ($now < new DateTimeImmutable($slotStart, appTimezone())) return 'next';
+    return $now < slotEnd($slotStart, $event) ? 'playing' : 'played';
 }
 
 /** Picks one id at random; $random is injectable for tests and defaults to the CSPRNG random_int(). */
@@ -371,13 +372,11 @@ function runLotteryDraw(array $event, ?DateTimeImmutable $now = null, ?array $on
     if ($onlySlots !== null) $due = array_values(array_intersect($due, $onlySlots));
     if (!$due) return;
     $p = db();
+    // Cheap pre-check without a lock (this runs on every poll): nothing to do while the due slots are taken or the pool is empty.
+    $slotStarts = $p->query('SELECT slot_start FROM bookings')->fetchAll(PDO::FETCH_COLUMN);
+    $empty = array_values(array_diff($due, $slotStarts));
+    if (!$empty || !in_array(null, $slotStarts, true)) return;
     $taken = $p->prepare('SELECT COUNT(*) FROM bookings WHERE slot_start=?');
-    $empty = array_values(array_filter($due, function (string $slot) use ($taken) {
-        $taken->execute([$slot]);
-        return (int) $taken->fetchColumn() === 0;
-    }));
-    if (!$empty) return;
-    if ((int) $p->query('SELECT COUNT(*) FROM bookings WHERE slot_start IS NULL')->fetchColumn() === 0) return;
     $p->beginTransaction();
     try {
         $p->query('SELECT id FROM workshop WHERE id=1 FOR UPDATE')->fetch();
@@ -408,9 +407,49 @@ function tryLotteryDraw(array $event, ?DateTimeImmutable $now = null): void {
     }
 }
 
+/**
+ * Workshop row for a page request, after the automatic Lostopf draw. Pages use this instead of workshop()
+ * so none of them shows the state from before a due draw. (Not inside workshop() itself: that is also
+ * called inside the admin's own transactions.)
+ */
+function pageWorkshop(?DateTimeImmutable $now = null): array {
+    $event = workshop();
+    if (schemaIsCurrent()) tryLotteryDraw($event, $now);
+    return $event;
+}
+
+/** All bookings as dj_name/slot_start rows, sorted by name; slot_start is null for Lostopf entries not drawn yet. */
+function bookingRows(): array {
+    return db()->query('SELECT dj_name,slot_start FROM bookings ORDER BY dj_name')->fetchAll();
+}
+
+/** Slot => DJ name for the bookings that have a slot (booked, or drawn from the Lostopf). */
+function djBySlot(array $bookingRows): array {
+    return array_column(array_filter($bookingRows, fn (array $b) => $b['slot_start'] !== null), 'dj_name', 'slot_start');
+}
+
+/** Names still in the Lostopf, i.e. not drawn yet. */
+function lotteryPoolNames(array $bookingRows): array {
+    return array_values(array_column(array_filter($bookingRows, fn (array $b) => $b['slot_start'] === null), 'dj_name'));
+}
+
+/** Lostopf: once a DJ has been drawn, the schedule (date, times, slots) is fixed. */
+function lotteryScheduleFixed(array $event, array $bookingRows): bool {
+    return isLottery($event) && djBySlot($bookingRows) !== [];
+}
+
+/**
+ * Whether the participant may still change their booking themselves: a Lostopf entry can be withdrawn
+ * until it is drawn; a booked slot can be moved or cancelled until it starts.
+ */
+function bookingChangeable(array $event, array $booking, ?DateTimeImmutable $now = null): bool {
+    if (isLottery($event)) return $booking['slot_start'] === null;
+    return $booking['slot_start'] !== null && ($now ?? currentTime()) < new DateTimeImmutable($booking['slot_start'], appTimezone());
+}
+
 /** Pool size, open slots and chance for the public page, the manage page and the admin panel. */
 function lotterySummary(array $event, array $bookingRows, DateTimeImmutable $now): array {
-    $drawn = array_values(array_filter(array_column($bookingRows, 'slot_start'), fn ($v) => $v !== null));
+    $drawn = array_keys(djBySlot($bookingRows));
     $pool = count($bookingRows) - count($drawn);
     $open = lotteryOpenSlots($event, $drawn, $now);
     return ['pool' => $pool, 'open' => $open, 'drawn' => count($drawn), 'chance' => lotteryChance($open, $pool), 'accepting' => $open > 0];
@@ -445,7 +484,7 @@ function icsFold(string $line): string {
 function slotCalendar(array $event, string $slot, string $url, DateTimeImmutable $stamp): string {
     $utc = new DateTimeZone('UTC');
     $start = new DateTimeImmutable($slot, appTimezone());
-    $end = $start->modify('+'.(int) $event['duration_minutes'].' minutes');
+    $end = slotEnd($slot, $event);
     $host = (string) (parse_url($url, PHP_URL_HOST) ?: 'dj-workshop');
     $title = (string) $event['title'];
     $venue = (string) ($event['venue'] ?? '');

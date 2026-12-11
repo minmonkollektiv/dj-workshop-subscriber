@@ -1,9 +1,8 @@
 <?php
 declare(strict_types=1);
 require __DIR__.'/lib.php';
-$event=workshop();
+$event=pageWorkshop();
 $db=db();
-tryLotteryDraw($event);
 $lottery=isLottery($event);
 $notice=takeFlash();
 $session=$_SESSION['manage_booking']??null;
@@ -19,11 +18,11 @@ if($currentBooking&&isPastPurgeDate($event)){
     $currentBooking=null;
 }
 $slots=slotStarts($event);
-$bookingRows=$db->query('SELECT dj_name,slot_start FROM bookings ORDER BY dj_name')->fetchAll();
-$booked=array_fill_keys(array_filter(array_column($bookingRows,'slot_start'),'is_string'),true);
+$bookingRows=bookingRows();
+$booked=djBySlot($bookingRows);
 // The Lostopf keeps its list private (only the count is public), so the name is typed instead of picked.
 $djNames=$lottery?[]:publicDjNames($event,$bookingRows);
-$canManage=$currentBooking&&$currentBooking['slot_start']!==null&&currentTime()<new DateTimeImmutable($currentBooking['slot_start'],appTimezone());
+$canManage=$currentBooking&&bookingChangeable($event,$currentBooking);
 $lotteryState=null;
 if($lottery&&$currentBooking){
     $now=currentTime();
@@ -36,7 +35,7 @@ if($lottery&&$currentBooking){
         'playing'=>['Jetzt an den Decks','Dein Slot läuft seit '.$slotTime.' Uhr.'],
         default=>['Gespielt · '.$slotTime.' Uhr','Danke fürs Auflegen!'],
     };
-    $canWithdraw=$status==='pool'&&!isPastPurgeDate($event);
+    $canWithdraw=$canManage&&!isPastPurgeDate($event);
 }
 ?>
 <!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#222"><title>Buchung verwalten · <?=h($event['title'])?></title><link rel="stylesheet" href="assets/app.css"><script defer src="assets/app.js"></script><script type="module" src="assets/manage-link.mjs"></script></head><body>

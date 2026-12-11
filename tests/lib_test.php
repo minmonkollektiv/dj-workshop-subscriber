@@ -66,14 +66,14 @@ check(str_contains($legacyMigrations[0], 'ADD COLUMN claim') && str_contains($le
 check(count(schemaMigrations(['id', 'title', 'claim', 'venue_url', 'booking_mode'])) === 1, 'only missing columns are migrated');
 check(schemaMigrations(array_diff($currentColumns, ['booking_mode'])) === ["ALTER TABLE workshop ADD COLUMN booking_mode VARCHAR(10) NOT NULL DEFAULT 'slots' AFTER break_minutes"], 'version 3 adds the booking mode with slots as default');
 check(schemaMigrations($currentColumns, false) === ['ALTER TABLE bookings MODIFY slot_start DATETIME NULL'], 'version 3 lets lottery entries wait without a slot');
-check(SCHEMA_VERSION === 3 && str_contains(file_get_contents(__DIR__ . '/../setup.php'), "'schema_version'=>3,"), 'setup writes the current schema version');
-$setupSource = file_get_contents(__DIR__ . '/../setup.php');
+check(SCHEMA_VERSION === 3, 'schema version 3 adds the Lostopf columns');
+$setupSource = (string) file_get_contents(__DIR__ . '/../setup.php');
 check(str_contains($setupSource, 'slot_start DATETIME NULL') && str_contains($setupSource, "booking_mode VARCHAR(10) NOT NULL DEFAULT 'slots'"), 'fresh installs get the lottery-ready schema');
 
 check(!schemaIsCurrent(), 'install without stored schema version is treated as outdated');
 $GLOBALS['config']['schema_version'] = SCHEMA_VERSION;
 check(schemaIsCurrent(), 'install with current schema version needs no upgrade');
-check(str_contains((string) file_get_contents(__DIR__ . '/../setup.php'), "'schema_version'=>" . SCHEMA_VERSION . ','), 'setup records the current schema version');
+check(str_contains($setupSource, "'schema_version'=>" . SCHEMA_VERSION . ','), 'setup records the current schema version');
 
 $legacyWorkshop = withWorkshopDefaults(['title' => 'Old']);
 check($legacyWorkshop['claim'] === 'Just Vinyl.' && $legacyWorkshop['venue_site_url'] === '', 'legacy workshop row gets defaults for new columns');
@@ -193,9 +193,16 @@ check(lotteryPick([4, 9, 15], fn (int $min, int $max) => $max) === 15 && lottery
 $picks = [];
 for ($i = 0; $i < 200; $i++) $picks[lotteryPick([1, 2, 3])] = true;
 check(count($picks) === 3, 'the default random pick reaches every entry');
-$summary = lotterySummary($liveEvent, [['slot_start' => '2027-01-03 10:00:00'], ['slot_start' => null], ['slot_start' => null], ['slot_start' => null]], $at('09:30:00'));
+$rows = [['dj_name' => 'Alpha', 'slot_start' => '2027-01-03 10:00:00'], ['dj_name' => 'Bravo', 'slot_start' => null], ['dj_name' => 'Charlie', 'slot_start' => null], ['dj_name' => 'Delta', 'slot_start' => null]];
+check(djBySlot($rows) === ['2027-01-03 10:00:00' => 'Alpha'] && lotteryPoolNames($rows) === ['Bravo', 'Charlie', 'Delta'], 'rows split into drawn slots and the pool');
+$lotteryEvent = ['booking_mode' => 'lottery'] + $liveEvent;
+check(lotteryScheduleFixed($lotteryEvent, $rows) && !lotteryScheduleFixed($lotteryEvent, array_slice($rows, 1)) && !lotteryScheduleFixed($liveEvent, $rows), 'the schedule is fixed only in Lostopf mode after the first draw');
+check(bookingChangeable($lotteryEvent, $rows[1]) && !bookingChangeable($lotteryEvent, $rows[0]), 'a Lostopf entry can be withdrawn only until it is drawn');
+check(bookingChangeable($liveEvent, $rows[0], $at('09:59:59')) && !bookingChangeable($liveEvent, $rows[0], $at('10:00:00')) && !bookingChangeable($liveEvent, $rows[1]), 'a booked slot can be changed until it starts');
+check(slotEnd('2027-01-03 10:00:00', $liveEvent) == $at('10:30:00'), 'a slot ends after its duration');
+$summary = lotterySummary($liveEvent, $rows, $at('09:30:00'));
 check($summary === ['pool' => 3, 'open' => 3, 'drawn' => 1, 'chance' => 100, 'accepting' => true], 'summary counts pool, open slots and chance');
-$closedSummary = lotterySummary($liveEvent, [['slot_start' => '2027-01-03 12:00:00'], ['slot_start' => null]], $at('11:55:00'));
+$closedSummary = lotterySummary($liveEvent, [['dj_name' => 'Echo', 'slot_start' => '2027-01-03 12:00:00'], ['dj_name' => 'Fox', 'slot_start' => null]], $at('11:55:00'));
 check(!$closedSummary['accepting'] && $closedSummary['chance'] === 0, 'applications close once the last slot is drawn');
 
 // Calendar file for a booked slot.
