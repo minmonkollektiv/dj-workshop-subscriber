@@ -62,7 +62,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
                     'admin_hash'=>password_hash($adminPass,PASSWORD_DEFAULT),
                     'app_key'=>bin2hex(random_bytes(32)),
                     'purge_key'=>bin2hex(random_bytes(32)),
-                    'base_url'=>rtrim($base,'/'),'timezone'=>'Europe/Berlin',
+                    'base_url'=>rtrim($base,'/'),'timezone'=>'Europe/Berlin','schema_version'=>2,
                     'privacy_name'=>$privacyName,'privacy_contact'=>$privacyContact,
                     'mail'=>['method'=>$method,'from_email'=>$from,'from_name'=>$fromName?:$title,'smtp_host'=>$smtpHost,'smtp_port'=>$smtpPort,'smtp_security'=>$smtpSecurity,'smtp_user'=>$smtpUser,'smtp_pass'=>$smtpPass],
                 ];

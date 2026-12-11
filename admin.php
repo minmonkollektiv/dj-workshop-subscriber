@@ -11,6 +11,11 @@ function saveAppConfig(array $changes):void{
     @chmod(__DIR__.'/config.php',0600);$config=$next;
 }
 $pdo=db();$error='';$notice=takeFlash();
+if(adminLoggedIn()&&!schemaIsCurrent()){
+    // One-time upgrade of older installs; runs only for the logged-in admin, never on public requests.
+    try{migrateSchema($pdo);}catch(Throwable $e){$error='Datenbank-Update fehlgeschlagen. Der Datenbanknutzer braucht einmalig ALTER-Rechte für die Tabelle workshop.';}
+    if($error===''){try{saveAppConfig(['schema_version'=>SCHEMA_VERSION]);}catch(Throwable $e){/* Migration is idempotent and is retried on the next admin visit. */}}
+}
 if($_SERVER['REQUEST_METHOD']==='POST'){
     $action=(string)($_POST['action']??'');
     if($action==='login'){
