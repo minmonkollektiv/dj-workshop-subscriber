@@ -132,7 +132,7 @@ check(formatRemaining(754) === '12:34' && formatRemaining(3723) === '1:02:03' &&
 
 check(liveVisualSettings([]) === ['enabled' => true, 'style' => 'nebula', 'mic' => true, 'mic_gain' => 100], 'live visuals default to on, Nebel, with microphone at 100 %');
 check(liveVisualSettings(['live_visuals' => ['style' => 'grooves']])['style'] === 'grooves' && liveVisualSettings(['live_visuals' => ['style' => '<script>']])['style'] === 'nebula', 'only known visual styles are used');
-check(array_keys(LIVE_VISUAL_STYLES) === ['nebula', 'waves', 'particles', 'grooves'], 'visual styles match the scenes in live-visuals.mjs');
+check(array_keys(LIVE_VISUAL_STYLES) === ['nebula', 'waves', 'particles', 'grooves', 'bars', 'orbits', 'grid', 'aurora', 'lissajous', 'pulse'], 'visual styles match the scenes in live-visuals.mjs');
 check(liveVisualSettings(['live_visuals' => ['enabled' => false, 'style' => 'waves', 'mic' => false, 'mic_gain' => 250]]) === ['enabled' => false, 'style' => 'waves', 'mic' => false, 'mic_gain' => 250], 'stored live visual settings are used');
 check(liveVisualSettings(['live_visuals' => ['mic_gain' => 9999]])['mic_gain'] === 400 && liveVisualSettings(['live_visuals' => ['mic_gain' => 0]])['mic_gain'] === 10, 'mic gain is kept between 10 and 400 %');
 

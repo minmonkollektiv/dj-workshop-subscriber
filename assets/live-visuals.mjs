@@ -215,13 +215,141 @@ function grooves(random) {
   };
 }
 
+/** Spektrum: thin equalizer bars along the bottom edge. */
+function bars() {
+  const count = 48;
+  return (ctx, f) => {
+    const gap = f.width / count;
+    for (let i = 0; i < count; i += 1) {
+      const value = f.bytes ? spectrumAt(f, (i / count) * 0.7) : f.level * (0.5 + 0.5 * Math.sin(i * 0.7 + f.t * 0.8));
+      const barHeight = f.height * 0.04 + f.height * 0.22 * value;
+      ctx.fillStyle = `rgba(${i % 6 === 5 ? ORANGE : LIME},${0.05 + f.level * 0.12})`;
+      ctx.fillRect(i * gap + gap * 0.3, f.height - barHeight, gap * 0.4, barHeight);
+    }
+  };
+}
+
+/** Orbits: small dots circling the centre on tilted ellipses. */
+function orbits(random) {
+  const dots = Array.from({ length: 40 }, (_, i) => ({
+    radius: 0.12 + random() * 0.36, tilt: 0.45 + random() * 0.4, phase: random() * Math.PI * 2,
+    speed: (0.04 + random() * 0.08) * (i % 2 ? 1 : -1), size: 0.8 + random() * 1.6, color: random() < 0.8 ? LIME : ORANGE,
+  }));
+  let angle = 0;
+  let last = null;
+  return (ctx, f) => {
+    const dt = last === null ? 0 : Math.min(0.1, Math.max(0, f.t - last));
+    last = f.t;
+    angle += dt * (1 + f.level * 2.5);
+    for (const dot of dots) {
+      const a = dot.phase + angle * dot.speed * 6;
+      const x = f.width / 2 + Math.cos(a) * f.unit * dot.radius * 1.5;
+      const y = f.height / 2 + Math.sin(a) * f.unit * dot.radius * dot.tilt;
+      ctx.beginPath();
+      ctx.arc(x, y, dot.size * (f.unit / 600) * (1 + f.bass), 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${dot.color},${0.1 + f.level * 0.28})`;
+      ctx.fill();
+    }
+  };
+}
+
+/** Raster: a dot grid with waves rippling outward from the centre. */
+function grid() {
+  return (ctx, f) => {
+    const step = f.unit / 14;
+    const cx = f.width / 2;
+    const cy = f.height / 2;
+    for (let y = step / 2; y < f.height; y += step) {
+      for (let x = step / 2; x < f.width; x += step) {
+        const distance = Math.hypot(x - cx, y - cy) / f.unit;
+        const wave = 0.5 + 0.5 * Math.sin(distance * 9 - f.t * 0.9);
+        ctx.beginPath();
+        ctx.arc(x, y, (f.unit / 700) * (0.6 + 2.2 * wave * (0.4 + f.bass)), 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(${LIME},${0.05 + wave * (0.07 + f.level * 0.15)})`;
+        ctx.fill();
+      }
+    }
+  };
+}
+
+/** Polarlicht: soft light curtains swaying along the top edge. */
+function aurora(random) {
+  const curtains = Array.from({ length: 3 }, (_, i) => ({
+    phase: random() * Math.PI * 2, freq: 1.5 + random() * 2, speed: 0.15 + random() * 0.2, depth: 0.22 + i * 0.07, color: i === 1 ? ORANGE : LIME,
+  }));
+  return (ctx, f) => {
+    const steps = 60;
+    for (const curtain of curtains) {
+      const gradient = ctx.createLinearGradient(0, 0, 0, f.height * (curtain.depth + 0.15));
+      gradient.addColorStop(0, `rgba(${curtain.color},${0.05 + f.level * 0.12})`);
+      gradient.addColorStop(1, `rgba(${curtain.color},0)`);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      for (let i = 0; i <= steps; i += 1) {
+        const p = i / steps;
+        const sway = Math.sin(p * Math.PI * curtain.freq + f.t * curtain.speed + curtain.phase);
+        ctx.lineTo(p * f.width, f.height * (curtain.depth + 0.06 * sway) * (1 + f.bass * 0.4));
+      }
+      ctx.lineTo(f.width, 0);
+      ctx.closePath();
+      ctx.fillStyle = gradient;
+      ctx.fill();
+    }
+  };
+}
+
+/** Lissajous: a slowly morphing loop figure in the middle. */
+function lissajous(random) {
+  const phase = random() * Math.PI * 2;
+  return (ctx, f) => {
+    const points = 360;
+    const a = 3;
+    const b = 2 + 0.5 * Math.sin(f.t * 0.03 + phase);
+    const size = f.unit * 0.32 * (1 + f.bass * 0.15);
+    ctx.beginPath();
+    for (let i = 0; i <= points; i += 1) {
+      const s = (i / points) * Math.PI * 2;
+      const x = f.width / 2 + size * 1.4 * Math.sin(a * s + f.t * 0.1);
+      const y = f.height / 2 + size * Math.sin(b * s);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = `rgba(${LIME},${0.05 + f.level * 0.13})`;
+    ctx.lineWidth = Math.max(1, f.unit / 900);
+    ctx.stroke();
+  };
+}
+
+/** Puls: rings expanding from the centre, on the beat with a microphone or calmly every few seconds. */
+function pulse() {
+  const rings = [];
+  let last = null;
+  let lastSpawn = -Infinity;
+  return (ctx, f) => {
+    const dt = last === null ? 0 : Math.min(0.1, Math.max(0, f.t - last));
+    last = f.t;
+    if (f.t - lastSpawn > 3.5 - 2.5 * f.bass) {
+      lastSpawn = f.t;
+      rings.push({ radius: 0, color: rings.length % 4 === 3 ? ORANGE : LIME });
+    }
+    for (const ring of rings) ring.radius += dt * 0.08 * (1 + f.level);
+    while (rings.length && rings[0].radius > 0.75) rings.shift();
+    ctx.lineWidth = Math.max(1, f.unit / 800);
+    for (const ring of rings) {
+      ctx.beginPath();
+      ctx.arc(f.width / 2, f.height / 2, ring.radius * f.unit, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(${ring.color},${(0.05 + f.level * 0.15) * (1 - ring.radius / 0.75)})`;
+      ctx.stroke();
+    }
+  };
+}
+
 /** Spectrum value (0..1) at a relative position, or the overall level without a microphone. */
 function spectrumAt(f, position) {
   if (!f.bytes) return f.level;
   return f.bytes[Math.min(f.bytes.length - 1, Math.floor(position * f.bytes.length))] / 255 * Math.min(1, f.gain);
 }
 
-export const SCENES = { nebula, waves, particles, grooves };
+export const SCENES = { nebula, waves, particles, grooves, bars, orbits, grid, aurora, lissajous, pulse };
 
 export function startVisuals({ window, document, canvas, hint, getSettings }) {
   const ctx = canvas.getContext('2d');

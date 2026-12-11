@@ -4,16 +4,16 @@ import { readSettings, spectrumLevels, smooth, driftLevel, createLevelSource, SC
 assert.deepEqual(readSettings({ visuals: '1', visualStyle: 'grooves', mic: '1', micGain: '1.5' }), { enabled: true, mic: true, gain: 1.5, style: 'grooves' }, 'settings are read from the board');
 assert.deepEqual(readSettings({ visuals: '0', mic: '0', micGain: 'x' }), { enabled: false, mic: false, gain: 1, style: 'nebula' }, 'invalid gain falls back to 100 %, missing style to Nebel');
 assert.equal(readSettings({ visualStyle: 'constructor' }).style, 'nebula', 'only own scene names are accepted');
-assert.deepEqual(Object.keys(SCENES), ['nebula', 'waves', 'particles', 'grooves'], 'scenes match LIVE_VISUAL_STYLES in lib.php');
+assert.deepEqual(Object.keys(SCENES), ['nebula', 'waves', 'particles', 'grooves', 'bars', 'orbits', 'grid', 'aurora', 'lissajous', 'pulse'], 'scenes match LIVE_VISUAL_STYLES in lib.php');
 
 // Every scene draws with and without a microphone spectrum, stays on screen and stays faint.
 function recordingContext() {
   const alphas = [];
   const coords = [];
-  const record = (k, args) => { if (['moveTo', 'lineTo', 'arc'].includes(k)) coords.push(args[0], args[1]); };
+  const record = (k, args) => { if (['moveTo', 'lineTo', 'arc', 'fillRect'].includes(k)) coords.push(args[0], args[1]); };
   const target = {};
   const ctx = new Proxy(target, {
-    get: (o, k) => (k in o ? o[k] : (...args) => { record(k, args); return k === 'createRadialGradient' ? { addColorStop: (_, c) => alphas.push(c) } : undefined; }),
+    get: (o, k) => (k in o ? o[k] : (...args) => { record(k, args); return k.startsWith('create') && k.endsWith('Gradient') ? { addColorStop: (_, c) => alphas.push(c) } : undefined; }),
     set: (o, k, v) => { o[k] = v; if ((k === 'strokeStyle' || k === 'fillStyle') && typeof v === 'string') alphas.push(v); return true; },
   });
   return { ctx, alphas, coords };
