@@ -86,3 +86,12 @@ body{background:var(--bg);font-family:var(--sans)}
 @media(max-width:600px){.booking-status{padding:0}.booking-actions{flex-direction:row;flex-wrap:wrap;align-items:baseline;justify-content:flex-start;gap:4px 16px;text-align:left}.booking-actions .reissue-access form{justify-content:flex-start}}
 /* Schedule inputs of the workshop form, disabled together once the Lostopf draw has fixed them */
 .schedule-fields{display:contents;border:0;margin:0;padding:0;min-width:0}
+/* Live view: a fresh Lostopf draw lights up the "next" block for one refresh cycle */
+.live-next.is-drawn{border-left-color:var(--lime);animation:draw-glow 1.4s ease-out 3}.live-next.is-drawn .eyebrow{color:var(--lime)}.live-next.is-drawn h2{color:var(--lime);font-variant-numeric:tabular-nums}
+@keyframes draw-glow{0%{box-shadow:-14px 0 40px -18px var(--lime)}100%{box-shadow:none}}
+/* Manage page: Lostopf status that the page updated by itself, and the notification offer */
+.lottery-watch.is-fresh .booking-summary{border-color:var(--lime);animation:draw-glow 1.4s ease-out 2}.notify-line{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;margin:14px 0 0}.notify-line .hint{max-width:none}
+/* Accessibility: a visible keyboard focus everywhere, readable minimum sizes, and no motion when unwanted */
+a:focus-visible,button:focus-visible,summary:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--lime);outline-offset:2px}
+.hint,.field label,.booking-row .field label{font-size:11px}.step{font-size:10px}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}

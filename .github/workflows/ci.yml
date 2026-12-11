@@ -43,4 +43,4 @@ jobs:
       - name: Magic-link tests
         run: node tests/manage-link.test.mjs
       - name: Live board tests
-        run: node tests/live.test.mjs && node tests/live-visuals.test.mjs && node tests/live-screen.test.mjs && node tests/app.test.mjs
+        run: node tests/live.test.mjs && node tests/live-visuals.test.mjs && node tests/live-screen.test.mjs && node tests/app.test.mjs && node tests/manage-status.test.mjs
