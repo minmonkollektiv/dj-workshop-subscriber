@@ -5,7 +5,7 @@ require __DIR__.'/lib.php';
 // Public projector view: current and next DJ slots, computed from the server clock.
 $event=workshop();
 $now=currentTime();
-$djBySlot=array_column(db()->query('SELECT dj_name,slot_start FROM bookings')->fetchAll(),'dj_name','slot_start');
+$djBySlot=djNamesVisible($event)?array_column(db()->query('SELECT dj_name,slot_start FROM bookings')->fetchAll(),'dj_name','slot_start'):[];
 $board=slotBoard($event,$djBySlot,$now);
 // The client clock only ticks between refreshes; it is re-synced to the server time on every refresh.
 $countdownTo=$board['countdown_to'];
@@ -21,6 +21,7 @@ function liveTime(array $slot):string{return h($slot['start']->format('H:i')).'‚
 <section id="live-board" class="live-board live-<?=h($board['state'])?>" data-now="<?=h((string)($now->getTimestamp()*1000))?>"<?php if($showCountdown):?> data-countdown-to="<?=h((string)($countdownTo->getTimestamp()*1000))?>"<?php endif;?>>
 <?php if($board['state']==='after'):?>
 <div class="live-now"><p class="eyebrow">WORKSHOP BEENDET</p><h1>Danke f√ºrs Auflegen.</h1></div>
+<?php if($board['later']):?><div class="live-lineup"><p class="eyebrow">LINE-UP</p><ol class="live-later"><?php foreach($board['later'] as $slot):?><li><span><?=h($slot['start']->format('H:i'))?></span><?=liveDj($slot)?></li><?php endforeach;?></ol></div><?php endif;?>
 <?php else:?>
 <div class="live-now">
 <?php if($board['state']==='running'):?>

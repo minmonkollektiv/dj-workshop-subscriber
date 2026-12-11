@@ -109,11 +109,22 @@ $board = slotBoard($liveEvent, $liveDjs, $at('12:10:00'));
 check($board['current']['dj'] === 'Side D' && $board['next'] === null && $board['later'] === [], 'last slot has no next slot');
 
 $board = slotBoard($liveEvent, $liveDjs, $at('12:30:00'));
-check($board['state'] === 'after' && $board['current'] === null && $board['next'] === null && $board['later'] === [], 'board shows no DJ names once the workshop has ended');
+check($board['state'] === 'after' && $board['current'] === null && $board['next'] === null, 'board has no current or next slot once the workshop has ended');
+check(array_column($board['later'], 'dj') === ['Side A', 'Side B', 'Side D'], 'after the workshop the board lists the booked line-up');
+check(slotBoard($liveEvent, [], $at('12:30:00'))['later'] === [], 'without visible names the line-up is empty');
 
 $board = slotBoard($liveEvent, $liveDjs, new DateTimeImmutable('2027-01-03 09:15:00', new DateTimeZone('UTC')));
 check($board['current']['dj'] === 'Side A', 'server time in another timezone is converted to the workshop timezone');
 
+check(djNamesVisible(['workshop_date' => '2099-01-03'] + $liveEvent) && !djNamesVisible(['workshop_date' => '2000-01-03'] + $liveEvent), 'DJ names stay visible until the purge date');
+check(validTimezone('Europe/Berlin') && validTimezone('America/New_York') && !validTimezone('Mars/Olympus') && !validTimezone(''), 'only known timezone identifiers are accepted');
+check(appTimezone()->getName() === 'Europe/Berlin', 'app timezone comes from the configuration');
+$newYork = new DateTimeZone('America/New_York');
+check(validSchedule('2026-12-10', '09:30', 1, 30, 0, new DateTimeImmutable('2026-12-10 09:00', $newYork)), 'schedule is checked in the timezone of the given time');
+date_default_timezone_set('America/New_York'); // as lib.php does for a configured timezone
+check(slotBoard($liveEvent, $liveDjs, new DateTimeImmutable('2027-01-03 10:15', $newYork))['current']['dj'] === 'Side A', 'slots follow the configured timezone');
+check(slotBoard($liveEvent, $liveDjs, new DateTimeImmutable('2027-01-03 10:15', new DateTimeZone('Europe/Berlin')))['state'] === 'before', 'Berlin morning is before the New York workshop');
+date_default_timezone_set('Europe/Berlin');
 check(eventEnd($liveEvent) == $at('12:30:00'), 'event ends when the last slot ends');
 check(isPastPurgeDate(['workshop_date' => '2000-01-03'] + $liveEvent) && !isPastPurgeDate(['workshop_date' => '2099-01-03'] + $liveEvent), 'purge date is seven days after the event end');
 check(count(slotBoard($liveEvent, $liveDjs, $at('09:00:00'), 1)['later']) === 1, 'later list respects the limit');

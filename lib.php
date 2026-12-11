@@ -5,7 +5,7 @@ if (PHP_VERSION_ID < 80200) { http_response_code(500); exit('PHP 8.2 oder neuer 
 $configFile=__DIR__.'/config.php';
 if (!is_file($configFile)) { header('Location: setup.php'); exit; }
 $config=require $configFile;
-date_default_timezone_set($config['timezone']??'Europe/Berlin');
+date_default_timezone_set(validTimezone((string)($config['timezone']??''))?(string)$config['timezone']:DEFAULT_TIMEZONE);
 session_name('djws_'.substr(hash('sha256',(string)$config['app_key']),0,12));
 session_set_cookie_params(['lifetime'=>0,'path'=>'/','secure'=>(!empty($_SERVER['HTTPS'])&&$_SERVER['HTTPS']!=='off'),'httponly'=>true,'samesite'=>'Lax']);
 if(!defined('DJWS_NO_SESSION')&&session_status()!==PHP_SESSION_ACTIVE)session_start();
@@ -35,15 +35,17 @@ function validDjName(string $v):bool{return preg_match('/^[\p{L}\p{N} _.-]{2,32}
 function randomToken():string{return rtrim(strtr(base64_encode(random_bytes(32)),'+/','-_'),'=');}
 function tokenHash(string $v):string{return hash('sha256',$v);}
 function tokenFromHash(string $v):?array{$s=db()->prepare('SELECT * FROM bookings WHERE manage_hash=? LIMIT 1');$s->execute([$v]);$r=$s->fetch();return$r?:null;}
-function appTimezone():DateTimeZone{static $z=null;return$z??=new DateTimeZone($GLOBALS['config']['timezone']??'Europe/Berlin');}
+function appTimezone():DateTimeZone{return new DateTimeZone(date_default_timezone_get());}
 function currentTime():DateTimeImmutable{return new DateTimeImmutable('now',appTimezone());}
 function adminStatsStartDate(?DateTimeImmutable $now=null):string{return($now??currentTime())->setTime(0,0)->modify('-29 days')->format('Y-m-d');}
 function eventEnd(array $event):DateTimeImmutable{$slots=slotStarts($event);return(new DateTimeImmutable(end($slots),appTimezone()))->modify('+'.(int)$event['duration_minutes'].' minutes');}
 function isPastPurgeDate(array $event):bool{return currentTime()>=eventEnd($event)->modify('+7 days');}
-function publicDjNames(array $event,array $bookingRows):array{if(isPastPurgeDate($event))return[];return array_values(array_unique(array_column($bookingRows,'dj_name')));}
+/** Public pages show DJ names until the bookings are purged, seven days after the workshop. */
+function djNamesVisible(array $event):bool{return!isPastPurgeDate($event);}
+function publicDjNames(array $event,array $bookingRows):array{if(!djNamesVisible($event))return[];return array_values(array_unique(array_column($bookingRows,'dj_name')));}
 /**
  * Live board for the projector view: which slot is running now and what comes next, based on $now.
- * DJ names are only returned while the workshop has not ended yet.
+ * After the workshop, 'later' holds the booked line-up of the day.
  */
 function slotBoard(array $event, array $djBySlot, DateTimeImmutable $now, int $laterLimit = 3): array {
     $tz = appTimezone();
@@ -55,7 +57,11 @@ function slotBoard(array $event, array $djBySlot, DateTimeImmutable $now, int $l
         $slots[] = ['start' => $startAt, 'end' => $startAt->modify('+' . $duration . ' minutes'), 'dj' => $djBySlot[$start] ?? null];
     }
     $board = ['state' => 'after', 'current' => null, 'next' => null, 'later' => [], 'countdown_to' => null];
-    if (!$slots || $now >= end($slots)['end']) return $board;
+    if (!$slots) return $board;
+    if ($now >= end($slots)['end']) {
+        $board['later'] = array_values(array_filter($slots, fn (array $slot) => $slot['dj'] !== null));
+        return $board;
+    }
     $nextIndex = null;
     foreach ($slots as $i => $slot) {
         if ($slot['start'] <= $now && $now < $slot['end']) $board['current'] = $slot;
