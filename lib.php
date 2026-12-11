@@ -189,6 +189,13 @@ function isPastPurgeDate(array $event): bool {
     return currentTime() >= eventEnd($event)->modify('+7 days');
 }
 
+/** The workshop is running from the start of the first slot until the last slot ends. */
+function workshopRunning(array $event, DateTimeImmutable $now): bool {
+    $slots = slotStarts($event);
+    if (!$slots) return false;
+    return $now >= new DateTimeImmutable($slots[0], appTimezone()) && $now < eventEnd($event);
+}
+
 /** Signup stays open while at least one slot has not started yet, also during the workshop. */
 function signupOpen(array $event, ?DateTimeImmutable $now = null): bool {
     $now ??= currentTime();

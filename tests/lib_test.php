@@ -141,6 +141,11 @@ check(array_keys(LIVE_VISUAL_STYLES) === ['nebula', 'waves', 'particles', 'groov
 check(liveVisualSettings(['live_visuals' => ['enabled' => false, 'style' => 'waves', 'rotate' => true, 'mic' => false, 'mic_gain' => 250]]) === ['enabled' => false, 'style' => 'waves', 'rotate' => true, 'mic' => false, 'mic_gain' => 250], 'stored live visual settings are used');
 check(liveVisualSettings(['live_visuals' => ['mic_gain' => 9999]])['mic_gain'] === 400 && liveVisualSettings(['live_visuals' => ['mic_gain' => 0]])['mic_gain'] === 10, 'mic gain is kept between 10 and 400 %');
 
+// Admin settings lock while the workshop runs.
+check(!workshopRunning($liveEvent, $at('09:59:59')), 'the workshop is not running before the first slot');
+check(workshopRunning($liveEvent, $at('10:00:00')) && workshopRunning($liveEvent, $at('12:29:59')), 'the workshop runs from the first slot until the last slot ends');
+check(!workshopRunning($liveEvent, $at('12:30:00')), 'the workshop is over when the last slot ends');
+
 // Signup stays open during the workshop while later slots remain.
 check(signupOpen($liveEvent, $at('09:00:00')), 'signup is open before the workshop');
 check(signupOpen($liveEvent, $at('10:15:00')), 'signup stays open after the first slot started while later slots remain');
