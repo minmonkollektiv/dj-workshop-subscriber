@@ -81,7 +81,7 @@ $freeCount=0;foreach($slots as $slot)if(!isset($booked[$slot])&&new DateTimeImmu
 $atStart=currentTime()>=new DateTimeImmutable($event['workshop_date'].' '.$event['start_time'],new DateTimeZone('Europe/Berlin'));
 $canSignup=!$atStart&&!isPastPurgeDate($event);
 $percent=count($slots)?(int)(floor(100*($freeCount/count($slots))/10)*10):0;
-$lastSlot=end($slots);$eventEnd=(new DateTimeImmutable($lastSlot,new DateTimeZone('Europe/Berlin')))->modify('+'.(int)$event['duration_minutes'].' minutes')->format('H:i');
+$eventEnd=eventEnd($event)->format('H:i');
 ?>
 <!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101210"><title><?=h($event['title'])?></title><link rel="stylesheet" href="assets/app.css"><script defer src="assets/app.js"></script><script type="module" src="assets/manage-link.mjs"></script></head><body>
 <main class="wrap">

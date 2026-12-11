@@ -8,7 +8,7 @@ $config=require $configFile;
 date_default_timezone_set($config['timezone']??'Europe/Berlin');
 session_name('djws_'.substr(hash('sha256',(string)$config['app_key']),0,12));
 session_set_cookie_params(['lifetime'=>0,'path'=>'/','secure'=>(!empty($_SERVER['HTTPS'])&&$_SERVER['HTTPS']!=='off'),'httponly'=>true,'samesite'=>'Lax']);
-if(session_status()!==PHP_SESSION_ACTIVE)session_start();
+if(!defined('DJWS_NO_SESSION')&&session_status()!==PHP_SESSION_ACTIVE)session_start();
 header('Cache-Control: no-store, private');
 if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') header('Strict-Transport-Security: max-age=31536000');
 header('X-Content-Type-Options: nosniff');header('X-Frame-Options: DENY');header('Referrer-Policy: no-referrer');header('Permissions-Policy: camera=(), microphone=(), geolocation=()');
@@ -19,12 +19,6 @@ const SCHEMA_VERSION=2;
 function schemaIsCurrent():bool{global $config;return(int)($config['schema_version']??1)>=SCHEMA_VERSION;}
 function schemaMigrations(array $columns):array{$m=[];if(!in_array('claim',$columns,true))$m[]="ALTER TABLE workshop ADD COLUMN claim VARCHAR(120) NOT NULL DEFAULT 'Just Vinyl.' AFTER title";if(!in_array('venue_site_url',$columns,true))$m[]="ALTER TABLE workshop ADD COLUMN venue_site_url VARCHAR(500) NOT NULL DEFAULT '' AFTER venue_url";return$m;}
 function migrateSchema(PDO $p):void{$columns=array_column($p->query('SHOW COLUMNS FROM workshop')->fetchAll(PDO::FETCH_ASSOC),'Field');foreach(schemaMigrations($columns) as $sql){try{$p->exec($sql);}catch(PDOException $e){if(($e->errorInfo[1]??null)!==1060)throw $e;}}}
-function ensureSchema(PDO $p):void{
-$p->exec("CREATE TABLE IF NOT EXISTS workshop(id TINYINT UNSIGNED PRIMARY KEY,title VARCHAR(120) NOT NULL,claim VARCHAR(120) NOT NULL DEFAULT 'Just Vinyl.',description VARCHAR(1000) NOT NULL DEFAULT '',venue VARCHAR(160) NOT NULL DEFAULT '',venue_url VARCHAR(500) NOT NULL DEFAULT '',venue_site_url VARCHAR(500) NOT NULL DEFAULT '',workshop_date DATE NOT NULL,start_time TIME NOT NULL,slot_count SMALLINT UNSIGNED NOT NULL,duration_minutes SMALLINT UNSIGNED NOT NULL,break_minutes SMALLINT UNSIGNED NOT NULL DEFAULT 0,updated_at DATETIME NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
-$p->exec("CREATE TABLE IF NOT EXISTS bookings(id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,workshop_id TINYINT UNSIGNED NOT NULL DEFAULT 1,dj_name VARCHAR(48) NOT NULL,dj_name_norm VARCHAR(96) NOT NULL,slot_start DATETIME NOT NULL,manage_hash CHAR(64) NOT NULL,created_at DATETIME NOT NULL,UNIQUE KEY uq_booking_slot(workshop_id,slot_start),UNIQUE KEY uq_booking_name(workshop_id,dj_name_norm),UNIQUE KEY uq_manage_hash(manage_hash),CONSTRAINT fk_booking_workshop FOREIGN KEY(workshop_id) REFERENCES workshop(id) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
-$p->exec("CREATE TABLE IF NOT EXISTS admin_access_stats(access_day DATE PRIMARY KEY,success_count INT UNSIGNED NOT NULL DEFAULT 0,failure_count INT UNSIGNED NOT NULL DEFAULT 0) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-$p->exec("CREATE TABLE IF NOT EXISTS admin_rate_limits(ip_hash CHAR(64) NOT NULL,attempted_at DATETIME NOT NULL,KEY ix_rate_ip_time(ip_hash,attempted_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-}
 function csrfToken():string{if(empty($_SESSION['csrf']))$_SESSION['csrf']=bin2hex(random_bytes(32));return(string)$_SESSION['csrf'];}
 function csrfField():string{return'<input type="hidden" name="csrf" value="'.h(csrfToken()).'">';}
 function requireCsrf():void{$s=(string)($_POST['csrf']??'');if($s===''||!hash_equals(csrfToken(),$s)){http_response_code(400);exit('Ungültige Sitzung. Bitte lade die Seite neu.');}}
@@ -33,24 +27,26 @@ function flash(string $k,string $m):void{$_SESSION['flash']=['kind'=>$k,'message
 function takeFlash():?array{$v=$_SESSION['flash']??null;unset($_SESSION['flash']);return is_array($v)?$v:null;}
 function workshop():array{$r=db()->query('SELECT * FROM workshop WHERE id=1')->fetch();if(!$r)throw new RuntimeException('Workshop-Einstellungen fehlen.');return withWorkshopDefaults($r);}
 function withWorkshopDefaults(array $r):array{return$r+['claim'=>'Just Vinyl.','venue_site_url'=>''];}
-function slotStarts(?array $e=null):array{$e??=workshop();$z=new DateTimeZone($GLOBALS['config']['timezone']??'Europe/Berlin');$s=new DateTimeImmutable($e['workshop_date'].' '.$e['start_time'],$z);$n=(int)$e['duration_minutes']+(int)$e['break_minutes'];$a=[];for($i=0;$i<(int)$e['slot_count'];$i++)$a[]=$s->modify('+'.($i*$n).' minutes')->format('Y-m-d H:i:s');return$a;}
-function formatSlot(string $v,string $f='H:i'):string{return(new DateTimeImmutable($v,new DateTimeZone($GLOBALS['config']['timezone']??'Europe/Berlin')))->format($f);}
-function displayDate(string $v):string{$m=[1=>'Januar',2=>'Februar',3=>'März',4=>'April',5=>'Mai',6=>'Juni',7=>'Juli',8=>'August',9=>'September',10=>'Oktober',11=>'November',12=>'Dezember'];$d=new DateTimeImmutable($v.' 12:00:00',new DateTimeZone($GLOBALS['config']['timezone']??'Europe/Berlin'));return$d->format('d.').' '.$m[(int)$d->format('n')].' '.$d->format('Y');}
+function slotStarts(?array $e=null):array{$e??=workshop();$z=appTimezone();$s=new DateTimeImmutable($e['workshop_date'].' '.$e['start_time'],$z);$n=(int)$e['duration_minutes']+(int)$e['break_minutes'];$a=[];for($i=0;$i<(int)$e['slot_count'];$i++)$a[]=$s->modify('+'.($i*$n).' minutes')->format('Y-m-d H:i:s');return$a;}
+function formatSlot(string $v,string $f='H:i'):string{return(new DateTimeImmutable($v,appTimezone()))->format($f);}
+function displayDate(string $v):string{$m=[1=>'Januar',2=>'Februar',3=>'März',4=>'April',5=>'Mai',6=>'Juni',7=>'Juli',8=>'August',9=>'September',10=>'Oktober',11=>'November',12=>'Dezember'];$d=new DateTimeImmutable($v.' 12:00:00',appTimezone());return$d->format('d.').' '.$m[(int)$d->format('n')].' '.$d->format('Y');}
 function djNameNorm(string $v):string{return function_exists('mb_strtolower')?mb_strtolower(trim($v),'UTF-8'):strtolower(trim($v));}
 function validDjName(string $v):bool{return preg_match('/^[\p{L}\p{N} _.-]{2,32}$/u',$v)===1;}
 function randomToken():string{return rtrim(strtr(base64_encode(random_bytes(32)),'+/','-_'),'=');}
 function tokenHash(string $v):string{return hash('sha256',$v);}
 function tokenFromHash(string $v):?array{$s=db()->prepare('SELECT * FROM bookings WHERE manage_hash=? LIMIT 1');$s->execute([$v]);$r=$s->fetch();return$r?:null;}
-function currentTime():DateTimeImmutable{return new DateTimeImmutable('now',new DateTimeZone($GLOBALS['config']['timezone']??'Europe/Berlin'));}
+function appTimezone():DateTimeZone{static $z=null;return$z??=new DateTimeZone($GLOBALS['config']['timezone']??'Europe/Berlin');}
+function currentTime():DateTimeImmutable{return new DateTimeImmutable('now',appTimezone());}
 function adminStatsStartDate(?DateTimeImmutable $now=null):string{return($now??currentTime())->setTime(0,0)->modify('-29 days')->format('Y-m-d');}
-function isPastPurgeDate(array $event):bool{$tz=new DateTimeZone($GLOBALS['config']['timezone']??'Europe/Berlin');$start=new DateTimeImmutable($event['workshop_date'].' '.$event['start_time'],$tz);$minutes=((int)$event['slot_count']-1)*((int)$event['duration_minutes']+(int)$event['break_minutes'])+(int)$event['duration_minutes'];$end=$start->modify('+'.$minutes.' minutes');return currentTime()>=$end->modify('+7 days');}
+function eventEnd(array $event):DateTimeImmutable{$slots=slotStarts($event);return(new DateTimeImmutable(end($slots),appTimezone()))->modify('+'.(int)$event['duration_minutes'].' minutes');}
+function isPastPurgeDate(array $event):bool{return currentTime()>=eventEnd($event)->modify('+7 days');}
 function publicDjNames(array $event,array $bookingRows):array{if(isPastPurgeDate($event))return[];return array_values(array_unique(array_column($bookingRows,'dj_name')));}
 /**
  * Live board for the projector view: which slot is running now and what comes next, based on $now.
  * DJ names are only returned while the workshop has not ended yet.
  */
 function slotBoard(array $event, array $djBySlot, DateTimeImmutable $now, int $laterLimit = 3): array {
-    $tz = new DateTimeZone($GLOBALS['config']['timezone'] ?? 'Europe/Berlin');
+    $tz = appTimezone();
     $now = $now->setTimezone($tz);
     $duration = (int) $event['duration_minutes'];
     $slots = [];
@@ -58,9 +54,8 @@ function slotBoard(array $event, array $djBySlot, DateTimeImmutable $now, int $l
         $startAt = new DateTimeImmutable($start, $tz);
         $slots[] = ['start' => $startAt, 'end' => $startAt->modify('+' . $duration . ' minutes'), 'dj' => $djBySlot[$start] ?? null];
     }
-    $board = ['state' => 'after', 'current' => null, 'next' => null, 'later' => [], 'countdown_to' => null,
-        'first_start' => $slots[0]['start'] ?? null, 'event_end' => $slots ? end($slots)['end'] : null];
-    if (!$slots || $now >= $board['event_end']) return $board;
+    $board = ['state' => 'after', 'current' => null, 'next' => null, 'later' => [], 'countdown_to' => null];
+    if (!$slots || $now >= end($slots)['end']) return $board;
     $nextIndex = null;
     foreach ($slots as $i => $slot) {
         if ($slot['start'] <= $now && $now < $slot['end']) $board['current'] = $slot;
@@ -74,7 +69,7 @@ function slotBoard(array $event, array $djBySlot, DateTimeImmutable $now, int $l
         $board['state'] = 'running';
         $board['countdown_to'] = $board['current']['end'];
     } else {
-        $board['state'] = $now < $board['first_start'] ? 'before' : 'break';
+        $board['state'] = $now < $slots[0]['start'] ? 'before' : 'break';
         $board['countdown_to'] = $board['next']['start'];
     }
     return $board;

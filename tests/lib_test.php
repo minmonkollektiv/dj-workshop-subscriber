@@ -114,6 +114,8 @@ check($board['state'] === 'after' && $board['current'] === null && $board['next'
 $board = slotBoard($liveEvent, $liveDjs, new DateTimeImmutable('2027-01-03 09:15:00', new DateTimeZone('UTC')));
 check($board['current']['dj'] === 'Side A', 'server time in another timezone is converted to the workshop timezone');
 
+check(eventEnd($liveEvent) == $at('12:30:00'), 'event ends when the last slot ends');
+check(isPastPurgeDate(['workshop_date' => '2000-01-03'] + $liveEvent) && !isPastPurgeDate(['workshop_date' => '2099-01-03'] + $liveEvent), 'purge date is seven days after the event end');
 check(count(slotBoard($liveEvent, $liveDjs, $at('09:00:00'), 1)['later']) === 1, 'later list respects the limit');
 check(formatRemaining(754) === '12:34' && formatRemaining(3723) === '1:02:03' && formatRemaining(-5) === '00:00', 'remaining time is formatted as MM:SS or H:MM:SS');
 

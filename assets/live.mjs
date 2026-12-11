@@ -12,10 +12,11 @@ export function formatRemaining(ms) {
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
 }
 
-export function formatClock(ms, timeZone) {
-  return new Intl.DateTimeFormat('de-DE', {
+export function clockFormatter(timeZone) {
+  const format = new Intl.DateTimeFormat('de-DE', {
     hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23', timeZone,
-  }).format(new Date(ms));
+  });
+  return (ms) => format.format(new Date(ms));
 }
 
 /** Offset between the server time (rendered into the page) and the local monotonic clock. */
@@ -26,22 +27,24 @@ export function serverClock(serverNowMs, localNowMs) {
 
 export function startLiveBoard({ document, fetch, setInterval, setTimeout, now = () => performance.now(), parse }) {
   const clockEl = document.getElementById('live-clock');
-  const timeZone = clockEl?.dataset.tz || 'Europe/Berlin';
+  const formatClock = clockFormatter(clockEl.dataset.tz);
   let board = document.getElementById('live-board');
   let clock = serverClock(Number(board.dataset.now), now());
   let refreshing = false;
-  let refreshQueued = false;
+  // The board whose countdown already triggered a refresh. If that refresh fails, the regular
+  // interval retries instead of hammering the server every second.
+  let expiredBoard = null;
 
   const tick = () => {
     const serverNow = clock(now());
-    if (clockEl) clockEl.textContent = formatClock(serverNow, timeZone);
+    clockEl.textContent = formatClock(serverNow);
     const target = Number(board.dataset.countdownTo);
     if (!target) return;
     const remaining = target - serverNow;
     board.querySelectorAll('[data-countdown]').forEach((el) => { el.textContent = formatRemaining(remaining); });
-    if (remaining <= 0 && !refreshing && !refreshQueued) {
-      refreshQueued = true;
-      setTimeout(() => { refreshQueued = false; refresh(); }, 1000);
+    if (remaining <= 0 && expiredBoard !== board) {
+      expiredBoard = board;
+      setTimeout(refresh, 1000);
     }
   };
 
