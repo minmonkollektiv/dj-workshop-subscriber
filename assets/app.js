@@ -1,7 +1,8 @@
 (() => {
   document.querySelectorAll("form[data-confirm]").forEach((form) => {
     form.addEventListener("submit", (event) => {
-      if (!window.confirm(form.dataset.confirm || "Fortfahren?")) event.preventDefault();
+      const fallback = document.documentElement.dataset.confirmFallback || "";
+      if (!window.confirm(form.dataset.confirm || fallback)) event.preventDefault();
     });
   });
   // Show the current value of a slider (e.g. the live visuals' microphone sensitivity) while dragging.

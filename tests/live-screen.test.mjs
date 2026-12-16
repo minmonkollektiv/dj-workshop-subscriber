@@ -67,7 +67,7 @@ function fakeSentinel() {
   document.exitFullscreen = async () => { calls.push('exit'); document.fullscreenElement = null; };
   const attrs = {};
   let click;
-  const button = { hidden: true, textContent: '', setAttribute: (k, v) => { attrs[k] = v; }, addEventListener: (type, fn) => { if (type === 'click') click = fn; } };
+  const button = { hidden: true, textContent: '', dataset: { fullscreenEnter: 'Vollbild', fullscreenExit: 'Vollbild beenden' }, setAttribute: (k, v) => { attrs[k] = v; }, addEventListener: (type, fn) => { if (type === 'click') click = fn; } };
 
   assert.equal(setupFullscreen({ document, button }), true);
   assert.equal(button.hidden, false, 'the button is shown when fullscreen is available');
@@ -95,7 +95,7 @@ function fakeSentinel() {
   const document = fakeDocument({ fullscreenEnabled: true, fullscreenElement: null });
   document.documentElement = { requestFullscreen: () => Promise.reject(new Error('denied')) };
   let click;
-  setupFullscreen({ document, button: { setAttribute() {}, addEventListener: (t, fn) => { click = fn; } } });
+  setupFullscreen({ document, button: { dataset: { fullscreenEnter: 'Vollbild', fullscreenExit: 'Vollbild beenden' }, setAttribute() {}, addEventListener: (t, fn) => { click = fn; } } });
   await click(); // must not reject
 }
 

@@ -38,6 +38,12 @@ Eine eigenständige, datensparsame PHP-Webapp für die Anmeldung zu einem DJ-Wor
 
 Der Setup-Assistent sperrt sich nach der Einrichtung. Workshop-Titel, Ort, Datum und Zeitplan lassen sich anschließend im Adminbereich ändern.
 
+## Übersetzungen
+
+Die statischen Texte der Seiten liegen in `translations/de.php`. Vorlagen und Statusmeldungen fragen den Katalog über `th()` (HTML) oder `tr()` (Text) ab. Die deutschen Ausgangstexte sind die Katalogschlüssel; Workshop-Einstellungen, DJ-Namen, Uhrzeiten, Zähler und andere Laufzeitdaten bleiben dynamisch.
+
+Die App verwendet derzeit Deutsch. Für eine weitere Sprache wird `translations/de.php` nach `translations/<locale>.php` kopiert und jede rechte Seite der Zuordnung übersetzt. Danach kann die Locale in `config.php` auf den Dateinamen gesetzt werden, zum Beispiel `en`. Fehlt ein Katalog, fällt die App auf Deutsch zurück. Die Sprache wird aktuell nicht im Adminbereich umgeschaltet.
+
 Bei einem Update einer bestehenden Installation ergänzt die App fehlende Datenbankspalten einmalig, sobald sich der Admin anmeldet, und vermerkt die Schemaversion in `config.php`. Öffentliche Seiten ändern das Schema nie. Der Datenbanknutzer braucht dafür einmalig ALTER-Rechte; fehlen sie, zeigt der Adminbereich einen Hinweis.
 
 ## Buchung und Verwaltung
@@ -81,7 +87,8 @@ GitHub Actions führt PHP-Syntaxprüfung und PHP-Tests mit PHP 8.2, 8.3 und 8.4 
 - `calendar.php` – Kalenderdatei für einen Slot
 - `print.php` – druckbarer Ablaufplan (nur Admin)
 - `admin.php` – Admin-Anmeldung und Workshopverwaltung; die Formularaktionen und die beiden Seiten Workshop-Tag und Einstellungen liegen in `inc/` (per `.htaccess` gesperrt und nur über `admin.php` erreichbar)
-- `lib.php`, `validation.php` – Datenbank, Sitzungen, Sicherheitshelfer und gemeinsame Validierung
+- `lib.php`, `validation.php`, `translations.php` – Datenbank, Sitzungen, Sicherheitshelfer, gemeinsame Validierung und Übersetzungsfunktionen
+- `translations/` – Kataloge für statische Seitentexte (aktuell Deutsch)
 - `cron.php` – tägliche Bereinigung
 - `privacy.php` – öffentlicher Datenschutzhinweis
 - `assets/` – Gestaltung, Bestätigungsdialoge, Magic-Link-Verarbeitung, Live-Anzeige und Lostopf-Statusabfrage

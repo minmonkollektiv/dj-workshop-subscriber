@@ -1,7 +1,8 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/validation.php';
-if(PHP_VERSION_ID<80200){http_response_code(500);exit('PHP 8.2 oder neuer wird benoetigt.');}
+require_once __DIR__.'/translations.php';
+if(PHP_VERSION_ID<80200){http_response_code(500);exit(tr('PHP 8.2 oder neuer wird benoetigt.'));}
 header('Cache-Control: no-store, private');
 if (is_file(__DIR__.'/config.php')) { header('Location: admin.php'); exit; }
 session_name('djws_install');
@@ -65,63 +66,63 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
                     'admin_hash'=>password_hash($adminPass,PASSWORD_DEFAULT),
                     'app_key'=>bin2hex(random_bytes(32)),
                     'purge_key'=>bin2hex(random_bytes(32)),
-                    'base_url'=>rtrim($base,'/'),'timezone'=>$timezone,'schema_version'=>3,
+                    'base_url'=>rtrim($base,'/'),'timezone'=>$timezone,'schema_version'=>3,'locale'=>'de',
                     'privacy_name'=>$privacyName,'privacy_contact'=>$privacyContact,
                     'mail'=>['method'=>$method,'from_email'=>$from,'from_name'=>$fromName?:$title,'smtp_host'=>$smtpHost,'smtp_port'=>$smtpPort,'smtp_security'=>$smtpSecurity,'smtp_user'=>$smtpUser,'smtp_pass'=>$smtpPass],
                 ];
                 $php="<?php\nreturn ".var_export($config,true).";\n";
                 $tmp=__DIR__.'/.config-'.bin2hex(random_bytes(8)).'.tmp';
-                if(file_put_contents($tmp,$php,LOCK_EX)===false||!rename($tmp,__DIR__.'/config.php'))throw new RuntimeException('Konfiguration konnte nicht gespeichert werden.');
+                if(file_put_contents($tmp,$php,LOCK_EX)===false||!rename($tmp,__DIR__.'/config.php'))throw new RuntimeException(tr('Konfiguration konnte nicht gespeichert werden.'));
                 @chmod(__DIR__.'/config.php',0600);
                 $done=true;
                 $cronUrl=rtrim($base,'/').'/cron.php?key='.$config['purge_key'];
-            }catch(Throwable $e){$error='Einrichtung fehlgeschlagen. Prüfe Datenbank, Schreibrechte und Hosting-Erweiterungen.';}
+            }catch(Throwable $e){$error=tr('Einrichtung fehlgeschlagen. Prüfe Datenbank, Schreibrechte und Hosting-Erweiterungen.');}
         }
     }
 }
 ?>
-<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Setup · Deckzeit</title><link rel="stylesheet" href="assets/app.css"></head><body>
+<!doctype html><html lang="<?=h(appLocale())?>" data-confirm-fallback="<?=th('Fortfahren?')?>"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title><?=th('Setup · Deckzeit')?></title><link rel="stylesheet" href="assets/app.css"></head><body>
 <main class="wrap setup-wrap">
-<header class="topbar"><a class="brand" href="index.php"><span class="brandmark">D</span><span>DECKZEIT<small>WORKSHOP SERIES</small></span></a><span class="status">ERSTINSTALLATION</span></header>
+<header class="topbar"><a class="brand" href="index.php"><span class="brandmark"><?=th('D')?></span><span><?=th('DECKZEIT')?><small><?=th('WORKSHOP SERIES')?></small></span></a><span class="status"><?=th('ERSTINSTALLATION')?></span></header>
 <?php if($done): ?>
-<section class="panel"><p class="eyebrow">EINRICHTUNG ABGESCHLOSSEN</p><h1>Die Anmeldung ist startklar.</h1><p>Bewahre diese Cronjob-URL vertraulich auf und richte sie täglich im KAS ein. Sie wird spaeter nicht erneut angezeigt.</p><div class="field"><label for="f-cron_url">Cronjob-URL</label><textarea id="f-cron_url" rows="3" readonly><?=esc($cronUrl)?></textarea></div><p class="hint">Setze danach die Schreibrechte für config.php herunter. Der Setup-Assistent ist gesperrt.</p><a class="button" href="admin.php">Zum Adminbereich</a></section>
+<section class="panel"><p class="eyebrow"><?=th('EINRICHTUNG ABGESCHLOSSEN')?></p><h1><?=th('Die Anmeldung ist startklar.')?></h1><p><?=th('Bewahre diese Cronjob-URL vertraulich auf und richte sie täglich im KAS ein. Sie wird spaeter nicht erneut angezeigt.')?></p><div class="field"><label for="f-cron_url"><?=th('Cronjob-URL')?></label><textarea id="f-cron_url" rows="3" readonly><?=esc($cronUrl)?></textarea></div><p class="hint"><?=th('Setze danach die Schreibrechte für config.php herunter. Der Setup-Assistent ist gesperrt.')?></p><a class="button" href="admin.php"><?=th('Zum Adminbereich')?></a></section>
 <?php else: ?>
-<section class="intro"><p class="eyebrow">DJ WORKSHOP SUBSCRIBER · SETUP</p><h1>Einmal einrichten,<br><em>dann auflegen.</em></h1><p>Verbindungsdaten werden auf dem Server in config.php gespeichert. Die Datei ist durch .htaccess gegen direkten Webzugriff geschuetzt.</p></section>
-<?php if($error!==''):?><div class="notice error" role="alert"><?=esc($error)?></div><?php endif;?>
+<section class="intro"><p class="eyebrow"><?=th('DJ WORKSHOP SUBSCRIBER · SETUP')?></p><h1><?=th('Einmal einrichten,')?><br><em><?=th('dann auflegen.')?></em></h1><p><?=th('Verbindungsdaten werden auf dem Server in config.php gespeichert. Die Datei ist durch .htaccess gegen direkten Webzugriff geschuetzt.')?></p></section>
+<?php if($error!==''):?><div class="notice error" role="alert"><?=esc(tr($error))?></div><?php endif;?>
 <form method="post" class="panel form-panel" autocomplete="off">
 <input type="hidden" name="csrf" value="<?=esc((string)$_SESSION['csrf'])?>">
-<h2>MariaDB</h2><div class="form-grid">
-<div class="field"><label for="f-db_host">Host</label><input id="f-db_host" name="db_host" value="<?=esc((string)($_POST['db_host']??'localhost'))?>" required></div>
-<div class="field"><label for="f-db_name">Datenbankname</label><input id="f-db_name" name="db_name" value="<?=esc((string)($_POST['db_name']??''))?>" required></div>
-<div class="field"><label for="f-db_user">Benutzername</label><input id="f-db_user" name="db_user" value="<?=esc((string)($_POST['db_user']??''))?>" required></div>
-<div class="field"><label for="f-db_pass">Datenbank-Passwort</label><input id="f-db_pass" type="password" name="db_pass" required></div></div>
-<h2>Workshop</h2><div class="form-grid"><div class="field full"><label for="f-base_url">Öffentliche HTTPS-Adresse dieser App</label><input id="f-base_url" type="url" name="base_url" value="<?=esc((string)($_POST['base_url']??''))?>" placeholder="https://example.org/dj-workshop" required><span class="hint">Ohne abschliessenden Schraegstrich; wird für Magic Links und Cronjob verwendet.</span></div>
-<div class="field"><label for="f-title">Titel</label><input id="f-title" name="title" maxlength="120" value="<?=esc((string)($_POST['title']??'Deckzeit DJ Workshop'))?>" required></div>
-<div class="field"><label for="f-venue">Ort</label><input id="f-venue" name="venue" maxlength="160" value="<?=esc((string)($_POST['venue']??''))?>"></div>
-<div class="field"><label for="f-venue_url">Kartenlink (optional)</label><input id="f-venue_url" type="url" name="venue_url" value="<?=esc((string)($_POST['venue_url']??''))?>"></div>
-<div class="field"><label for="f-venue_site_url">Webseite des Ortes (optional)</label><input id="f-venue_site_url" type="url" name="venue_site_url" value="<?=esc((string)($_POST['venue_site_url']??''))?>"></div>
-<div class="field"><label for="f-workshop_date">Datum</label><input id="f-workshop_date" type="date" name="workshop_date" value="<?=esc((string)($_POST['workshop_date']??date('Y-m-d',strtotime('+30 days'))))?>" required></div>
-<div class="field"><label for="f-start_time">Erster Slot</label><input id="f-start_time" type="time" name="start_time" value="<?=esc((string)($_POST['start_time']??'11:00'))?>" required></div>
-<div class="field"><label for="f-timezone">Zeitzone des Workshops</label><select id="f-timezone" name="timezone" required><?php $selectedTimezone=(string)($_POST['timezone']??DEFAULT_TIMEZONE);foreach(DateTimeZone::listIdentifiers() as $zone):?><option value="<?=esc($zone)?>" <?=$zone===$selectedTimezone?'selected':''?>><?=esc($zone)?></option><?php endforeach;?></select></div>
-<div class="field"><label for="f-slot_count">Anzahl Slots (max. 100)</label><input id="f-slot_count" type="number" min="1" max="100" name="slot_count" value="<?=esc((string)($_POST['slot_count']??8))?>" required></div>
-<div class="field"><label for="f-duration">Dauer je Slot (Min.)</label><input id="f-duration" type="number" min="10" max="180" step="5" name="duration" value="<?=esc((string)($_POST['duration']??30))?>" required></div>
-<div class="field"><label for="f-break_minutes">Pause zwischen Slots (Min.)</label><input id="f-break_minutes" type="number" min="0" max="60" step="5" name="break_minutes" value="<?=esc((string)($_POST['break_minutes']??0))?>" required></div>
-<div class="field full"><label for="f-description">Kurze Beschreibung</label><textarea id="f-description" name="description" rows="3" maxlength="1000"><?=esc((string)($_POST['description']??''))?></textarea></div></div>
-<h2>Admin-Zugang</h2><div class="form-grid"><div class="field full"><label for="f-admin_pass">Admin-Passwort (mind. 12 Zeichen)</label><input id="f-admin_pass" type="password" name="admin_pass" minlength="12" required autocomplete="new-password"></div></div>
-<h2>E-Mail-Versand</h2><p class="hint">Standard ist SMTP. Eine E-Mail-Adresse für Buchungsbestaetigungen wird nach dem Versand nicht gespeichert.</p><div class="form-grid">
-<div class="field"><label for="f-mail_method">Versandart</label><select id="f-mail_method" name="mail_method"><option value="smtp">SMTP</option><option value="mail">PHP mail()</option></select></div>
-<div class="field"><label for="f-from_email">Absender-E-Mail</label><input id="f-from_email" type="email" name="from_email" required></div>
-<div class="field"><label for="f-from_name">Absendername</label><input id="f-from_name" name="from_name" maxlength="120"></div>
-<div class="field"><label for="f-smtp_host">SMTP-Server</label><input id="f-smtp_host" name="smtp_host" value="<?=esc((string)($_POST['smtp_host']??''))?>" placeholder="KAS-Login.kasserver.com"><span class="hint">Bei ALL-INKL: KAS-Login.kasserver.com</span></div>
-<div class="field"><label for="f-smtp_port">SMTP-Port</label><input id="f-smtp_port" type="number" name="smtp_port" value="<?=esc((string)($_POST['smtp_port']??587))?>"></div>
-<div class="field"><label for="f-smtp_security">Verschlüsselung</label><select id="f-smtp_security" name="smtp_security"><option value="tls">STARTTLS</option><option value="ssl">SSL/TLS</option></select></div>
-<div class="field"><label for="f-smtp_user">SMTP-Benutzer</label><input id="f-smtp_user" name="smtp_user"></div>
-<div class="field"><label for="f-smtp_pass">SMTP-Passwort</label><input id="f-smtp_pass" type="password" name="smtp_pass" autocomplete="new-password"></div></div>
-<h2>Datenschutzhinweis</h2><div class="form-grid">
-<div class="field"><label for="f-privacy_name">Verantwortliche Person / Organisation</label><input id="f-privacy_name" name="privacy_name" maxlength="160" value="<?=esc((string)($_POST['privacy_name']??''))?>"></div>
-<div class="field"><label for="f-privacy_contact">Kontakt für Datenschutzanfragen</label><input id="f-privacy_contact" name="privacy_contact" maxlength="200" value="<?=esc((string)($_POST['privacy_contact']??''))?>"></div></div>
-<div class="form-actions"><span class="hint">Vor dem Livegang Betreiberangaben vervollstaendigen und Cronjob einrichten.</span><button class="button" type="submit">Einrichtung speichern</button></div>
+<h2><?=th('MariaDB')?></h2><div class="form-grid">
+<div class="field"><label for="f-db_host"><?=th('Host')?></label><input id="f-db_host" name="db_host" value="<?=esc((string)($_POST['db_host']??'localhost'))?>" required></div>
+<div class="field"><label for="f-db_name"><?=th('Datenbankname')?></label><input id="f-db_name" name="db_name" value="<?=esc((string)($_POST['db_name']??''))?>" required></div>
+<div class="field"><label for="f-db_user"><?=th('Benutzername')?></label><input id="f-db_user" name="db_user" value="<?=esc((string)($_POST['db_user']??''))?>" required></div>
+<div class="field"><label for="f-db_pass"><?=th('Datenbank-Passwort')?></label><input id="f-db_pass" type="password" name="db_pass" required></div></div>
+<h2><?=th('Workshop')?></h2><div class="form-grid"><div class="field full"><label for="f-base_url"><?=th('Öffentliche HTTPS-Adresse dieser App')?></label><input id="f-base_url" type="url" name="base_url" value="<?=esc((string)($_POST['base_url']??''))?>" placeholder="<?=th('https://example.org/dj-workshop')?>" required><span class="hint"><?=th('Ohne abschliessenden Schraegstrich; wird für Magic Links und Cronjob verwendet.')?></span></div>
+<div class="field"><label for="f-title"><?=th('Titel')?></label><input id="f-title" name="title" maxlength="120" value="<?=esc((string)($_POST['title']??'Deckzeit DJ Workshop'))?>" required></div>
+<div class="field"><label for="f-venue"><?=th('Ort')?></label><input id="f-venue" name="venue" maxlength="160" value="<?=esc((string)($_POST['venue']??''))?>"></div>
+<div class="field"><label for="f-venue_url"><?=th('Kartenlink (optional)')?></label><input id="f-venue_url" type="url" name="venue_url" value="<?=esc((string)($_POST['venue_url']??''))?>"></div>
+<div class="field"><label for="f-venue_site_url"><?=th('Webseite des Ortes (optional)')?></label><input id="f-venue_site_url" type="url" name="venue_site_url" value="<?=esc((string)($_POST['venue_site_url']??''))?>"></div>
+<div class="field"><label for="f-workshop_date"><?=th('Datum')?></label><input id="f-workshop_date" type="date" name="workshop_date" value="<?=esc((string)($_POST['workshop_date']??date('Y-m-d',strtotime('+30 days'))))?>" required></div>
+<div class="field"><label for="f-start_time"><?=th('Erster Slot')?></label><input id="f-start_time" type="time" name="start_time" value="<?=esc((string)($_POST['start_time']??'11:00'))?>" required></div>
+<div class="field"><label for="f-timezone"><?=th('Zeitzone des Workshops')?></label><select id="f-timezone" name="timezone" required><?php $selectedTimezone=(string)($_POST['timezone']??DEFAULT_TIMEZONE);foreach(DateTimeZone::listIdentifiers() as $zone):?><option value="<?=esc($zone)?>" <?=$zone===$selectedTimezone?'selected':''?>><?=esc($zone)?></option><?php endforeach;?></select></div>
+<div class="field"><label for="f-slot_count"><?=th('Anzahl Slots (max. 100)')?></label><input id="f-slot_count" type="number" min="1" max="100" name="slot_count" value="<?=esc((string)($_POST['slot_count']??8))?>" required></div>
+<div class="field"><label for="f-duration"><?=th('Dauer je Slot (Min.)')?></label><input id="f-duration" type="number" min="10" max="180" step="5" name="duration" value="<?=esc((string)($_POST['duration']??30))?>" required></div>
+<div class="field"><label for="f-break_minutes"><?=th('Pause zwischen Slots (Min.)')?></label><input id="f-break_minutes" type="number" min="0" max="60" step="5" name="break_minutes" value="<?=esc((string)($_POST['break_minutes']??0))?>" required></div>
+<div class="field full"><label for="f-description"><?=th('Kurze Beschreibung')?></label><textarea id="f-description" name="description" rows="3" maxlength="1000"><?=esc((string)($_POST['description']??''))?></textarea></div></div>
+<h2><?=th('Admin-Zugang')?></h2><div class="form-grid"><div class="field full"><label for="f-admin_pass"><?=th('Admin-Passwort (mind. 12 Zeichen)')?></label><input id="f-admin_pass" type="password" name="admin_pass" minlength="12" required autocomplete="new-password"></div></div>
+<h2><?=th('E-Mail-Versand')?></h2><p class="hint"><?=th('Standard ist SMTP. Eine E-Mail-Adresse für Buchungsbestaetigungen wird nach dem Versand nicht gespeichert.')?></p><div class="form-grid">
+<div class="field"><label for="f-mail_method"><?=th('Versandart')?></label><select id="f-mail_method" name="mail_method"><option value="smtp"><?=th('SMTP')?></option><option value="mail"><?=th('PHP mail()')?></option></select></div>
+<div class="field"><label for="f-from_email"><?=th('Absender-E-Mail')?></label><input id="f-from_email" type="email" name="from_email" required></div>
+<div class="field"><label for="f-from_name"><?=th('Absendername')?></label><input id="f-from_name" name="from_name" maxlength="120"></div>
+<div class="field"><label for="f-smtp_host"><?=th('SMTP-Server')?></label><input id="f-smtp_host" name="smtp_host" value="<?=esc((string)($_POST['smtp_host']??''))?>" placeholder="<?=th('KAS-Login.kasserver.com')?>"><span class="hint"><?=th('Bei ALL-INKL: KAS-Login.kasserver.com')?></span></div>
+<div class="field"><label for="f-smtp_port"><?=th('SMTP-Port')?></label><input id="f-smtp_port" type="number" name="smtp_port" value="<?=esc((string)($_POST['smtp_port']??587))?>"></div>
+<div class="field"><label for="f-smtp_security"><?=th('Verschlüsselung')?></label><select id="f-smtp_security" name="smtp_security"><option value="tls"><?=th('STARTTLS')?></option><option value="ssl"><?=th('SSL/TLS')?></option></select></div>
+<div class="field"><label for="f-smtp_user"><?=th('SMTP-Benutzer')?></label><input id="f-smtp_user" name="smtp_user"></div>
+<div class="field"><label for="f-smtp_pass"><?=th('SMTP-Passwort')?></label><input id="f-smtp_pass" type="password" name="smtp_pass" autocomplete="new-password"></div></div>
+<h2><?=th('Datenschutzhinweis')?></h2><div class="form-grid">
+<div class="field"><label for="f-privacy_name"><?=th('Verantwortliche Person / Organisation')?></label><input id="f-privacy_name" name="privacy_name" maxlength="160" value="<?=esc((string)($_POST['privacy_name']??''))?>"></div>
+<div class="field"><label for="f-privacy_contact"><?=th('Kontakt für Datenschutzanfragen')?></label><input id="f-privacy_contact" name="privacy_contact" maxlength="200" value="<?=esc((string)($_POST['privacy_contact']??''))?>"></div></div>
+<div class="form-actions"><span class="hint"><?=th('Vor dem Livegang Betreiberangaben vervollstaendigen und Cronjob einrichten.')?></span><button class="button" type="submit"><?=th('Einrichtung speichern')?></button></div>
 </form>
 <?php endif; ?>
-<footer class="footer"><span>DECKZEIT · DATENARM ENTWORFEN</span><span>PHP 8.2+ / MARIADB</span></footer>
+<footer class="footer"><span><?=th('DECKZEIT · DATENARM ENTWORFEN')?></span><span><?=th('PHP 8.2+ / MARIADB')?></span></footer>
 </main></body></html>
