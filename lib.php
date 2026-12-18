@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/validation.php';
-if (PHP_VERSION_ID < 80200) { http_response_code(500); exit('PHP 8.2 oder neuer wird benoetigt.'); }
+if (PHP_VERSION_ID < 80200) { http_response_code(500); exit('PHP 8.2 oder neuer wird benötigt.'); }
 $configFile = __DIR__.'/config.php';
 if (!is_file($configFile)) { header('Location: setup.php'); exit; }
 $config = require $configFile;
@@ -101,9 +101,9 @@ function redirectTo(string $p): never {
     exit;
 }
 
-/** $extra adds optional keys to the message, e.g. 'calendar' => booked slot for a calendar link. */
+/** $m is shown as-is: pass it through tr(). $extra adds optional keys to the message, e.g. 'calendar' => booked slot for a calendar link. */
 function flash(string $k, string $m, array $extra = []): void {
-    $_SESSION['flash'] = ['kind' => $k, 'message' => tr($m)] + $extra;
+    $_SESSION['flash'] = ['kind' => $k, 'message' => $m] + $extra;
 }
 
 function takeFlash(): ?array {
@@ -139,9 +139,9 @@ function formatSlot(string $v, string $f = 'H:i'): string {
 }
 
 function displayDate(string $v): string {
-    $m = [1 => 'Januar', 2 => 'Februar', 3 => 'März', 4 => 'April', 5 => 'Mai', 6 => 'Juni', 7 => 'Juli', 8 => 'August', 9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Dezember'];
+    $m = [1 => tr('Januar'), 2 => tr('Februar'), 3 => tr('März'), 4 => tr('April'), 5 => tr('Mai'), 6 => tr('Juni'), 7 => tr('Juli'), 8 => tr('August'), 9 => tr('September'), 10 => tr('Oktober'), 11 => tr('November'), 12 => tr('Dezember')];
     $d = new DateTimeImmutable($v.' 12:00:00', appTimezone());
-    return $d->format('d.').' '.tr($m[(int) $d->format('n')]).' '.$d->format('Y');
+    return $d->format('d.').' '.$m[(int) $d->format('n')].' '.$d->format('Y');
 }
 
 // ---- Bookings: DJ names and management tokens ----
@@ -561,25 +561,25 @@ function sendBookingMail(string $to, string $url, bool $test = false, ?array $bo
     $fromName = (string) ($mail['from_name'] ?? 'DJ Workshop');
     if (!filter_var($to, FILTER_VALIDATE_EMAIL) || !filter_var($from, FILTER_VALIDATE_EMAIL)) return false;
 
-    $subject = mailSubject($test ? 'DJ Workshop - Testmail' : 'Deine DJ-Workshop-Buchung');
+    $subject = mailSubject($test ? tr('DJ Workshop - Testmail') : tr('Deine DJ-Workshop-Buchung'));
     if ($test) {
-        $body = "Dies ist eine Testmail. Der E-Mail-Versand ist erreichbar.\r\n\r\n" . $fromName;
+        $body = tr('Dies ist eine Testmail. Der E-Mail-Versand ist erreichbar.') . "\r\n\r\n" . $fromName;
     } else {
         $details = '';
-        $intro = 'Dein Platz ist reserviert.';
+        $intro = tr('Dein Platz ist reserviert.');
         if ($bookingInfo && !empty($bookingInfo['lottery'])) {
-            $intro = 'Du bist im Lostopf.';
-            $details = "Workshop: " . (string) ($bookingInfo['title'] ?? 'DJ Workshop') . "\r\n";
-            $details .= "Datum: " . displayDate((string) $bookingInfo['date']) . "\r\n";
-            $details .= "Die Reihenfolge wird am Workshoptag zufaellig gezogen. Ueber deinen Link siehst du, ob du als Naechstes dran bist.\r\n\r\n";
+            $intro = tr('Du bist im Lostopf.');
+            $details = tr('Workshop: %s', (string) ($bookingInfo['title'] ?? 'DJ Workshop')) . "\r\n";
+            $details .= tr('Datum: %s', displayDate((string) $bookingInfo['date'])) . "\r\n";
+            $details .= tr('Die Reihenfolge wird am Workshoptag zufällig gezogen. Über deinen Link siehst du, ob du als Nächstes dran bist.') . "\r\n\r\n";
         } elseif ($bookingInfo && isset($bookingInfo['slot'])) {
-            $details = "Workshop: " . (string) ($bookingInfo['title'] ?? 'DJ Workshop') . "\r\n";
-            $details .= "Datum: " . displayDate(substr((string) $bookingInfo['slot'], 0, 10)) . "\r\n";
-            $details .= "Slot: " . formatSlot((string) $bookingInfo['slot']) . " Uhr\r\n\r\n";
+            $details = tr('Workshop: %s', (string) ($bookingInfo['title'] ?? 'DJ Workshop')) . "\r\n";
+            $details .= tr('Datum: %s', displayDate(substr((string) $bookingInfo['slot'], 0, 10))) . "\r\n";
+            $details .= tr('Slot: %s Uhr', formatSlot((string) $bookingInfo['slot'])) . "\r\n\r\n";
         }
-        $body = "Hallo,\r\n\r\n" . $intro . "\r\n" . $details;
-        $body .= "Ueber diesen persoenlichen Link kannst du deine Buchung aendern oder absagen:\r\n\r\n";
-        $body .= $url . "\r\n\r\nDer Link ist bis sieben Tage nach Ende des Workshops gueltig. Bitte behandle ihn wie einen Schluessel.\r\n\r\n" . $fromName;
+        $body = tr('Hallo,') . "\r\n\r\n" . $intro . "\r\n" . $details;
+        $body .= tr('Über diesen persönlichen Link kannst du deine Buchung ändern oder absagen:') . "\r\n\r\n";
+        $body .= $url . "\r\n\r\n" . tr('Der Link ist bis sieben Tage nach Ende des Workshops gültig. Bitte behandle ihn wie einen Schlüssel.') . "\r\n\r\n" . $fromName;
     }
 
     if (($mail['method'] ?? 'smtp') === 'mail') {

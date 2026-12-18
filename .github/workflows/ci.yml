@@ -28,6 +28,8 @@ jobs:
         run: find . -name '*.php' -not -path './vendor/*' -print0 | xargs -0 -n1 php -l -q
       - name: PHP helper tests
         run: php tests/lib_test.php
+      - name: Translation catalog tests
+        run: php tests/translations_test.php
 
   javascript:
     name: JavaScript tests

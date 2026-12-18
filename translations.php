@@ -27,3 +27,11 @@ function tr(string $key, mixed ...$args): string {
 function th(string $key, mixed ...$args): string {
     return htmlspecialchars(tr($key, ...$args), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
+
+/**
+ * Translation for a phrase that wraps markup, e.g. a link inside a sentence. The phrase is escaped;
+ * $html arguments are inserted unescaped, so callers must build them from escaped parts (h(), th()).
+ */
+function thHtml(string $key, string ...$html): string {
+    return sprintf(th($key), ...$html);
+}

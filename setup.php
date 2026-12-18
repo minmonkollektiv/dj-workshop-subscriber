@@ -2,7 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__.'/validation.php';
 require_once __DIR__.'/translations.php';
-if(PHP_VERSION_ID<80200){http_response_code(500);exit(tr('PHP 8.2 oder neuer wird benoetigt.'));}
+if(PHP_VERSION_ID<80200){http_response_code(500);exit(tr('PHP 8.2 oder neuer wird benötigt.'));}
 header('Cache-Control: no-store, private');
 if (is_file(__DIR__.'/config.php')) { header('Location: admin.php'); exit; }
 session_name('djws_install');
@@ -14,8 +14,8 @@ $done=false;
 $cronUrl='';
 function esc(string $v):string{return htmlspecialchars($v,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');}
 if($_SERVER['REQUEST_METHOD']==='POST'){
-    if(!hash_equals((string)$_SESSION['csrf'],(string)($_POST['csrf']??''))){$error='Sitzung abgelaufen. Bitte lade die Seite neu.';}
-    elseif(!function_exists('random_bytes')||!extension_loaded('pdo_mysql')||!extension_loaded('openssl')||!extension_loaded('mbstring')){$error='Auf dem Hosting fehlen pdo_mysql, OpenSSL oder mbstring.';}
+    if(!hash_equals((string)$_SESSION['csrf'],(string)($_POST['csrf']??''))){$error=tr('Sitzung abgelaufen. Bitte lade die Seite neu.');}
+    elseif(!function_exists('random_bytes')||!extension_loaded('pdo_mysql')||!extension_loaded('openssl')||!extension_loaded('mbstring')){$error=tr('Auf dem Hosting fehlen pdo_mysql, OpenSSL oder mbstring.');}
     else{
         $host=trim((string)($_POST['db_host']??''));
         $dbname=trim((string)($_POST['db_name']??''));
@@ -45,13 +45,13 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         $smtpSecurity=(string)($_POST['smtp_security']??'tls');
         $smtpUser=trim((string)($_POST['smtp_user']??''));
         $smtpPass=(string)($_POST['smtp_pass']??'');
-        if($host===''||!preg_match('/^[A-Za-z0-9._:-]{1,253}$/',$host)||$dbname===''||!preg_match('/^[A-Za-z0-9_]{1,64}$/',$dbname)||$dbuser===''||!preg_match('/^[A-Za-z0-9_]{1,64}$/',$dbuser)||$adminPass===''||!validHttpUrl($base)||strtolower((string)parse_url($base,PHP_URL_SCHEME))!=='https'||parse_url($base,PHP_URL_QUERY)!==null||parse_url($base,PHP_URL_FRAGMENT)!==null)$error='Bitte Datenbank, Admin-Passwort und eine gültige HTTPS-Basisadresse angeben.';
-        elseif(strlen($adminPass)<12)$error='Das Admin-Passwort muss mindestens 12 Zeichen haben.';
-        elseif(!validTimezone($timezone))$error='Bitte eine gültige Zeitzone wählen.';
-        elseif($title===''||strlen($title)>120||$count<1||$count>100||$duration<10||$duration>180||$break<0||$break>60||!validSchedule($date,$start,$count,$duration,$break))$error='Bitte prüfe Titel, Datum und Slot-Einstellungen.';
-        elseif(($venueUrl!==''&&!validHttpUrl($venueUrl))||($venueSiteUrl!==''&&!validHttpUrl($venueSiteUrl)))$error='Kartenlink und Ortswebseite muessen gültige HTTP(S)-Adressen sein.';
-        elseif(!in_array($method,['smtp','mail'],true)||!filter_var($from,FILTER_VALIDATE_EMAIL))$error='Bitte Versandart und Absender-E-Mail prüfen.';
-        elseif($method==='smtp'&&(!validSmtpHost($smtpHost)||$smtpPort<1||$smtpPort>65535||!in_array($smtpSecurity,['tls','ssl'],true)))$error='Bitte SMTP-Server, Port und Verschlüsselung prüfen.';
+        if($host===''||!preg_match('/^[A-Za-z0-9._:-]{1,253}$/',$host)||$dbname===''||!preg_match('/^[A-Za-z0-9_]{1,64}$/',$dbname)||$dbuser===''||!preg_match('/^[A-Za-z0-9_]{1,64}$/',$dbuser)||$adminPass===''||!validHttpUrl($base)||strtolower((string)parse_url($base,PHP_URL_SCHEME))!=='https'||parse_url($base,PHP_URL_QUERY)!==null||parse_url($base,PHP_URL_FRAGMENT)!==null)$error=tr('Bitte Datenbank, Admin-Passwort und eine gültige HTTPS-Basisadresse angeben.');
+        elseif(strlen($adminPass)<12)$error=tr('Das Admin-Passwort muss mindestens 12 Zeichen haben.');
+        elseif(!validTimezone($timezone))$error=tr('Bitte eine gültige Zeitzone wählen.');
+        elseif($title===''||strlen($title)>120||$count<1||$count>100||$duration<10||$duration>180||$break<0||$break>60||!validSchedule($date,$start,$count,$duration,$break))$error=tr('Bitte prüfe Titel, Datum und Slot-Einstellungen.');
+        elseif(($venueUrl!==''&&!validHttpUrl($venueUrl))||($venueSiteUrl!==''&&!validHttpUrl($venueSiteUrl)))$error=tr('Kartenlink und Ortswebseite müssen gültige HTTP(S)-Adressen sein.');
+        elseif(!in_array($method,['smtp','mail'],true)||!filter_var($from,FILTER_VALIDATE_EMAIL))$error=tr('Bitte Versandart und Absender-E-Mail prüfen.');
+        elseif($method==='smtp'&&(!validSmtpHost($smtpHost)||$smtpPort<1||$smtpPort>65535||!in_array($smtpSecurity,['tls','ssl'],true)))$error=tr('Bitte SMTP-Server, Port und Verschlüsselung prüfen.');
         else{
             try{
                 $pdo=new PDO('mysql:host='.$host.';dbname='.$dbname.';charset=utf8mb4',$dbuser,$dbpass,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_TIMEOUT=>5]);
@@ -83,12 +83,12 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
 ?>
 <!doctype html><html lang="<?=h(appLocale())?>" data-confirm-fallback="<?=th('Fortfahren?')?>"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title><?=th('Setup · Deckzeit')?></title><link rel="stylesheet" href="assets/app.css"></head><body>
 <main class="wrap setup-wrap">
-<header class="topbar"><a class="brand" href="index.php"><span class="brandmark"><?=th('D')?></span><span><?=th('DECKZEIT')?><small><?=th('WORKSHOP SERIES')?></small></span></a><span class="status"><?=th('ERSTINSTALLATION')?></span></header>
+<header class="topbar"><a class="brand" href="index.php"><span class="brandmark">D</span><span><?=th('DECKZEIT')?><small><?=th('WORKSHOP SERIES')?></small></span></a><span class="status"><?=th('ERSTINSTALLATION')?></span></header>
 <?php if($done): ?>
-<section class="panel"><p class="eyebrow"><?=th('EINRICHTUNG ABGESCHLOSSEN')?></p><h1><?=th('Die Anmeldung ist startklar.')?></h1><p><?=th('Bewahre diese Cronjob-URL vertraulich auf und richte sie täglich im KAS ein. Sie wird spaeter nicht erneut angezeigt.')?></p><div class="field"><label for="f-cron_url"><?=th('Cronjob-URL')?></label><textarea id="f-cron_url" rows="3" readonly><?=esc($cronUrl)?></textarea></div><p class="hint"><?=th('Setze danach die Schreibrechte für config.php herunter. Der Setup-Assistent ist gesperrt.')?></p><a class="button" href="admin.php"><?=th('Zum Adminbereich')?></a></section>
+<section class="panel"><p class="eyebrow"><?=th('EINRICHTUNG ABGESCHLOSSEN')?></p><h1><?=th('Die Anmeldung ist startklar.')?></h1><p><?=th('Bewahre diese Cronjob-URL vertraulich auf und richte sie täglich im KAS ein. Sie wird später nicht erneut angezeigt.')?></p><div class="field"><label for="f-cron_url"><?=th('Cronjob-URL')?></label><textarea id="f-cron_url" rows="3" readonly><?=esc($cronUrl)?></textarea></div><p class="hint"><?=th('Setze danach die Schreibrechte für config.php herunter. Der Setup-Assistent ist gesperrt.')?></p><a class="button" href="admin.php"><?=th('Zum Adminbereich')?></a></section>
 <?php else: ?>
-<section class="intro"><p class="eyebrow"><?=th('DJ WORKSHOP SUBSCRIBER · SETUP')?></p><h1><?=th('Einmal einrichten,')?><br><em><?=th('dann auflegen.')?></em></h1><p><?=th('Verbindungsdaten werden auf dem Server in config.php gespeichert. Die Datei ist durch .htaccess gegen direkten Webzugriff geschuetzt.')?></p></section>
-<?php if($error!==''):?><div class="notice error" role="alert"><?=esc(tr($error))?></div><?php endif;?>
+<section class="intro"><p class="eyebrow"><?=th('DJ WORKSHOP SUBSCRIBER · SETUP')?></p><h1><?=th('Einmal einrichten,')?><br><em><?=th('dann auflegen.')?></em></h1><p><?=th('Verbindungsdaten werden auf dem Server in config.php gespeichert. Die Datei ist durch .htaccess gegen direkten Webzugriff geschützt.')?></p></section>
+<?php if($error!==''):?><div class="notice error" role="alert"><?=esc($error)?></div><?php endif;?>
 <form method="post" class="panel form-panel" autocomplete="off">
 <input type="hidden" name="csrf" value="<?=esc((string)$_SESSION['csrf'])?>">
 <h2><?=th('MariaDB')?></h2><div class="form-grid">
@@ -96,7 +96,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
 <div class="field"><label for="f-db_name"><?=th('Datenbankname')?></label><input id="f-db_name" name="db_name" value="<?=esc((string)($_POST['db_name']??''))?>" required></div>
 <div class="field"><label for="f-db_user"><?=th('Benutzername')?></label><input id="f-db_user" name="db_user" value="<?=esc((string)($_POST['db_user']??''))?>" required></div>
 <div class="field"><label for="f-db_pass"><?=th('Datenbank-Passwort')?></label><input id="f-db_pass" type="password" name="db_pass" required></div></div>
-<h2><?=th('Workshop')?></h2><div class="form-grid"><div class="field full"><label for="f-base_url"><?=th('Öffentliche HTTPS-Adresse dieser App')?></label><input id="f-base_url" type="url" name="base_url" value="<?=esc((string)($_POST['base_url']??''))?>" placeholder="<?=th('https://example.org/dj-workshop')?>" required><span class="hint"><?=th('Ohne abschliessenden Schraegstrich; wird für Magic Links und Cronjob verwendet.')?></span></div>
+<h2><?=th('Workshop')?></h2><div class="form-grid"><div class="field full"><label for="f-base_url"><?=th('Öffentliche HTTPS-Adresse dieser App')?></label><input id="f-base_url" type="url" name="base_url" value="<?=esc((string)($_POST['base_url']??''))?>" placeholder="<?=th('https://example.org/dj-workshop')?>" required><span class="hint"><?=th('Ohne abschließenden Schrägstrich; wird für Magic Links und Cronjob verwendet.')?></span></div>
 <div class="field"><label for="f-title"><?=th('Titel')?></label><input id="f-title" name="title" maxlength="120" value="<?=esc((string)($_POST['title']??'Deckzeit DJ Workshop'))?>" required></div>
 <div class="field"><label for="f-venue"><?=th('Ort')?></label><input id="f-venue" name="venue" maxlength="160" value="<?=esc((string)($_POST['venue']??''))?>"></div>
 <div class="field"><label for="f-venue_url"><?=th('Kartenlink (optional)')?></label><input id="f-venue_url" type="url" name="venue_url" value="<?=esc((string)($_POST['venue_url']??''))?>"></div>
@@ -109,7 +109,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
 <div class="field"><label for="f-break_minutes"><?=th('Pause zwischen Slots (Min.)')?></label><input id="f-break_minutes" type="number" min="0" max="60" step="5" name="break_minutes" value="<?=esc((string)($_POST['break_minutes']??0))?>" required></div>
 <div class="field full"><label for="f-description"><?=th('Kurze Beschreibung')?></label><textarea id="f-description" name="description" rows="3" maxlength="1000"><?=esc((string)($_POST['description']??''))?></textarea></div></div>
 <h2><?=th('Admin-Zugang')?></h2><div class="form-grid"><div class="field full"><label for="f-admin_pass"><?=th('Admin-Passwort (mind. 12 Zeichen)')?></label><input id="f-admin_pass" type="password" name="admin_pass" minlength="12" required autocomplete="new-password"></div></div>
-<h2><?=th('E-Mail-Versand')?></h2><p class="hint"><?=th('Standard ist SMTP. Eine E-Mail-Adresse für Buchungsbestaetigungen wird nach dem Versand nicht gespeichert.')?></p><div class="form-grid">
+<h2><?=th('E-Mail-Versand')?></h2><p class="hint"><?=th('Standard ist SMTP. Eine E-Mail-Adresse für Buchungsbestätigungen wird nach dem Versand nicht gespeichert.')?></p><div class="form-grid">
 <div class="field"><label for="f-mail_method"><?=th('Versandart')?></label><select id="f-mail_method" name="mail_method"><option value="smtp"><?=th('SMTP')?></option><option value="mail"><?=th('PHP mail()')?></option></select></div>
 <div class="field"><label for="f-from_email"><?=th('Absender-E-Mail')?></label><input id="f-from_email" type="email" name="from_email" required></div>
 <div class="field"><label for="f-from_name"><?=th('Absendername')?></label><input id="f-from_name" name="from_name" maxlength="120"></div>
@@ -121,7 +121,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
 <h2><?=th('Datenschutzhinweis')?></h2><div class="form-grid">
 <div class="field"><label for="f-privacy_name"><?=th('Verantwortliche Person / Organisation')?></label><input id="f-privacy_name" name="privacy_name" maxlength="160" value="<?=esc((string)($_POST['privacy_name']??''))?>"></div>
 <div class="field"><label for="f-privacy_contact"><?=th('Kontakt für Datenschutzanfragen')?></label><input id="f-privacy_contact" name="privacy_contact" maxlength="200" value="<?=esc((string)($_POST['privacy_contact']??''))?>"></div></div>
-<div class="form-actions"><span class="hint"><?=th('Vor dem Livegang Betreiberangaben vervollstaendigen und Cronjob einrichten.')?></span><button class="button" type="submit"><?=th('Einrichtung speichern')?></button></div>
+<div class="form-actions"><span class="hint"><?=th('Vor dem Livegang Betreiberangaben vervollständigen und Cronjob einrichten.')?></span><button class="button" type="submit"><?=th('Einrichtung speichern')?></button></div>
 </form>
 <?php endif; ?>
 <footer class="footer"><span><?=th('DECKZEIT · DATENARM ENTWORFEN')?></span><span><?=th('PHP 8.2+ / MARIADB')?></span></footer>

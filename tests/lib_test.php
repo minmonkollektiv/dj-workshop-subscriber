@@ -54,6 +54,8 @@ check(displayDate('2027-01-03') === '03. Januar 2027', 'date uses the configured
 check(tr('Zeitzone gespeichert: %s', 'Europe/Berlin') === 'Zeitzone gespeichert: Europe/Berlin', 'catalog phrases interpolate dynamic values');
 check(th('Fortfahren?') === 'Fortfahren?', 'HTML catalog lookup returns the current German copy');
 check(th('<script>') === '&lt;script&gt;', 'translated output stays escaped in HTML contexts');
+check(thHtml('<b>%s</b>', '<a href="privacy.php">Link</a>') === '&lt;b&gt;<a href="privacy.php">Link</a>&lt;/b&gt;', 'thHtml escapes the phrase but inserts prepared markup unchanged');
+check(thHtml('%s %%', '12') === '12 %', 'thHtml formats a literal percent sign once');
 check(adminStatsStartDate(new DateTimeImmutable('2026-12-10 12:00', new DateTimeZone('Europe/Berlin'))) === '2026-11-11', 'admin statistics keep exactly the current day and 29 preceding calendar days');
 check(validHttpUrl('https://maps.example.test/place'), 'HTTP(S) venue URL is accepted');
 check(!validHttpUrl('javascript:alert(1)'), 'non-HTTP venue URL is rejected');
