@@ -40,7 +40,9 @@ Der Setup-Assistent sperrt sich nach der Einrichtung. Workshop-Titel, Ort, Datum
 
 ## Übersetzungen
 
-Die statischen Texte der Seiten liegen in `translations/de.php`. Vorlagen und Statusmeldungen fragen den Katalog über `th()` (HTML) oder `tr()` (Text) ab. Die deutschen Ausgangstexte sind die Katalogschlüssel; Workshop-Einstellungen, DJ-Namen, Uhrzeiten, Zähler und andere Laufzeitdaten bleiben dynamisch.
+Die statischen Texte der Seiten und der Bestätigungsmail liegen in `translations/de.php`. Vorlagen und Statusmeldungen fragen den Katalog über `th()` (HTML) oder `tr()` (Text) ab; `thHtml()` setzt bereits escapte Bausteine wie Links in einen Satz ein. Die deutschen Ausgangstexte sind die Katalogschlüssel; Workshop-Einstellungen, DJ-Namen, Uhrzeiten, Zähler und andere Laufzeitdaten bleiben dynamisch und werden als `%s` in ganze Sätze eingesetzt, damit andere Sprachen die Wortstellung frei wählen können. Satzzeichen ohne Text gehören nicht in den Katalog.
+
+Meldungen werden dort übersetzt, wo sie entstehen: `flash()` und die Fehlermeldungen im Adminbereich und Setup zeigen ihren Text unverändert an. Nach Textänderungen schreibt `php tests/translations_test.php --update` den deutschen Katalog neu; ohne Option prüft der Test, dass Vorlagen und Katalog übereinstimmen, keine Einträge fehlen oder verwaist sind und jede Übersetzung dieselben Platzhalter wie ihr Schlüssel behält.
 
 Die App verwendet derzeit Deutsch. Für eine weitere Sprache wird `translations/de.php` nach `translations/<locale>.php` kopiert und jede rechte Seite der Zuordnung übersetzt. Danach kann die Locale in `config.php` auf den Dateinamen gesetzt werden, zum Beispiel `en`. Fehlt ein Katalog, fällt die App auf Deutsch zurück. Die Sprache wird aktuell nicht im Adminbereich umgeschaltet.
 
@@ -67,6 +69,7 @@ Lokal ausführen:
 
 ```sh
 php tests/lib_test.php
+php tests/translations_test.php
 node tests/manage-link.test.mjs
 node tests/live.test.mjs
 node tests/live-visuals.test.mjs
