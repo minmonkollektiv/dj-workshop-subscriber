@@ -24,6 +24,7 @@ function makeBoard(nowMs, countdownTo) {
 }
 const clockEl = { textContent: '', dataset: { tz: 'Europe/Berlin' } };
 const doc = {
+  documentElement: { lang: 'de' },
   board: makeBoard(serverNow, serverNow + 754000),
   location: { href: 'https://workshop.example.test/live.php' },
   getElementById(id) { return id === 'live-clock' ? clockEl : this.board; },
@@ -101,17 +102,17 @@ function revealTarget() {
   const heading = { textContent: 'Alpha' };
   const eyebrow = { textContent: 'ALS NÄCHSTES' };
   const classes = new Set();
-  return { heading, eyebrow, classes, info: { dj: 'Alpha', el: { classList: { add: (c) => classes.add(c) }, querySelector: (sel) => (sel === 'h2' ? heading : eyebrow) } } };
+  return { heading, eyebrow, classes, info: { dj: 'Alpha', el: { dataset: { freshLabel: 'FRISCH GEZOGEN' }, classList: { add: (c) => classes.add(c) }, querySelector: (sel) => (sel === 'h2' ? heading : eyebrow) } } };
 }
 let target = revealTarget();
 const frames = [];
-revealDraw(target.info, { setTimeout: (fn, ms) => frames.push({ fn, ms }), random: () => 0, frames: 4, frameMs: 50 });
+revealDraw(target.info, { setTimeout: (fn, ms) => frames.push({ fn, ms }), random: () => 0, frames: 4, frameMs: 50, label: target.info.el.dataset.freshLabel });
 assert.ok(target.classes.has('is-drawn') && target.eyebrow.textContent === 'FRISCH GEZOGEN', 'a draw is highlighted and labelled');
 assert.equal(frames.length, 5, 'the shuffle runs frame by frame');
 frames.forEach((f) => f.fn());
 assert.equal(target.heading.textContent, 'Alpha', 'the shuffle ends on the real name');
 target = revealTarget();
-revealDraw(target.info, { setTimeout: () => assert.fail('no animation with reduced motion'), reducedMotion: true });
+revealDraw(target.info, { setTimeout: () => assert.fail('no animation with reduced motion'), reducedMotion: true, label: target.info.el.dataset.freshLabel });
 assert.ok(target.classes.has('is-drawn'), 'reduced motion still highlights the draw');
 
 console.log('Live board tests passed.');

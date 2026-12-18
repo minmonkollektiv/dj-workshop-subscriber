@@ -5,6 +5,7 @@ if (PHP_VERSION_ID < 80200) { http_response_code(500); exit('PHP 8.2 oder neuer 
 $configFile = __DIR__.'/config.php';
 if (!is_file($configFile)) { header('Location: setup.php'); exit; }
 $config = require $configFile;
+require_once __DIR__.'/translations.php';
 date_default_timezone_set(validTimezone((string) ($config['timezone'] ?? '')) ? (string) $config['timezone'] : DEFAULT_TIMEZONE);
 session_name('djws_'.substr(hash('sha256', (string) $config['app_key']), 0, 12));
 session_set_cookie_params([
@@ -91,7 +92,7 @@ function requireCsrf(): void {
     $s = (string) ($_POST['csrf'] ?? '');
     if ($s === '' || !hash_equals(csrfToken(), $s)) {
         http_response_code(400);
-        exit('Ungültige Sitzung. Bitte lade die Seite neu.');
+        exit(tr('Ungültige Sitzung. Bitte lade die Seite neu.'));
     }
 }
 
@@ -102,7 +103,7 @@ function redirectTo(string $p): never {
 
 /** $extra adds optional keys to the message, e.g. 'calendar' => booked slot for a calendar link. */
 function flash(string $k, string $m, array $extra = []): void {
-    $_SESSION['flash'] = ['kind' => $k, 'message' => $m] + $extra;
+    $_SESSION['flash'] = ['kind' => $k, 'message' => tr($m)] + $extra;
 }
 
 function takeFlash(): ?array {
@@ -140,7 +141,7 @@ function formatSlot(string $v, string $f = 'H:i'): string {
 function displayDate(string $v): string {
     $m = [1 => 'Januar', 2 => 'Februar', 3 => 'März', 4 => 'April', 5 => 'Mai', 6 => 'Juni', 7 => 'Juli', 8 => 'August', 9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Dezember'];
     $d = new DateTimeImmutable($v.' 12:00:00', appTimezone());
-    return $d->format('d.').' '.$m[(int) $d->format('n')].' '.$d->format('Y');
+    return $d->format('d.').' '.tr($m[(int) $d->format('n')]).' '.$d->format('Y');
 }
 
 // ---- Bookings: DJ names and management tokens ----

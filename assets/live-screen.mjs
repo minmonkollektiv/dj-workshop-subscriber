@@ -40,7 +40,7 @@ export function setupFullscreen({ document, button }) {
   };
   const label = () => {
     const on = Boolean(document.fullscreenElement);
-    button.textContent = on ? 'Vollbild beenden' : 'Vollbild';
+    button.textContent = on ? button.dataset.fullscreenExit : button.dataset.fullscreenEnter;
     button.setAttribute('aria-pressed', String(on));
   };
   button.addEventListener('click', toggle);

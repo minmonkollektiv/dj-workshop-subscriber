@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
 import { drawMessage, setupNotifyButton, watchLotteryStatus, POLL_MS } from '../assets/manage-status.mjs';
 
-assert.deepEqual(drawMessage('next', '10:40'), { title: 'Du wurdest gezogen!', body: 'Du bist als Nächstes dran · 10:40 Uhr. Sei rechtzeitig an den Decks.' }, 'a draw announces the slot time');
-assert.equal(drawMessage('playing', '10:40').title, 'Du bist jetzt dran!', 'the slot start is announced too');
+const noticeCopy = { nextTitle: 'Du wurdest gezogen!', nextBody: 'Du bist als Nächstes dran · %s Uhr. Sei rechtzeitig an den Decks.', playingTitle: 'Du bist jetzt dran!', playingBody: 'Dein Slot läuft. Ab an die Decks.' };
+assert.deepEqual(drawMessage('next', '10:40', noticeCopy), { title: 'Du wurdest gezogen!', body: 'Du bist als Nächstes dran · 10:40 Uhr. Sei rechtzeitig an den Decks.' }, 'a draw announces the slot time from the page catalog');
+assert.equal(drawMessage('playing', '10:40', noticeCopy).title, 'Du bist jetzt dran!', 'the slot start is announced too');
 assert.equal(drawMessage('pool', ''), null, 'no notification while still in the pool');
 assert.equal(drawMessage('played', '10:40'), null, 'no notification after the slot');
 
 // Minimal DOM stand-ins: a watched block with a state, a page that renders a block per state.
 function block(status, time = '') {
   const el = {
-    dataset: { state: `${status}|${time}`, status, time },
+    dataset: { state: `${status}|${time}`, status, time, ...noticeCopy },
     classes: new Set(),
     classList: { add: (c) => el.classes.add(c) },
     replaceWith(next) { doc.root = next; },
@@ -49,7 +50,7 @@ served = block('next', '10:40');
 await watcher.poll();
 assert.equal(doc.root, served, 'the new status block replaces the old one');
 assert.ok(doc.root.classes.has('is-fresh'), 'the new block is highlighted');
-assert.deepEqual(notified, [drawMessage('next', '10:40')], 'a draw triggers one notification');
+assert.deepEqual(notified, [drawMessage('next', '10:40', served.dataset)], 'a draw triggers one notification');
 
 await watcher.poll();
 assert.equal(notified.length, 1, 'the same state is not announced twice');
@@ -93,7 +94,7 @@ assert.equal(setupNotifyButton({ document: ui.document, Notification: { permissi
 
 ui = notifyLine();
 let registered = 0;
-assert.ok(setupNotifyButton({ document: ui.document, Notification: { permission: 'default', requestPermission: async () => 'granted' }, registerWorker: () => { registered++; } }));
+assert.ok(setupNotifyButton({ document: ui.document, Notification: { permission: 'default', requestPermission: async () => 'granted' }, registerWorker: () => { registered++; }, activeLabel: 'Benachrichtigung aktiv' }));
 assert.equal(ui.line.hidden, false, 'the button is shown where notifications work');
 assert.equal(registered, 0, 'nothing is registered before the click');
 await ui.handlers.click();

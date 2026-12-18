@@ -15,8 +15,8 @@ export function formatRemaining(ms) {
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
 }
 
-export function clockFormatter(timeZone) {
-  const format = new Intl.DateTimeFormat('de-DE', {
+export function clockFormatter(timeZone, locale = 'de-DE') {
+  const format = new Intl.DateTimeFormat(locale, {
     hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23', timeZone,
   });
   return (ms) => format.format(new Date(ms));
@@ -49,12 +49,12 @@ export function shuffleFrame(name, i, frames, random = Math.random) {
 }
 
 /** Shows a fresh Lostopf draw: highlight, "FRISCH GEZOGEN" and, unless reduced motion is wanted, a name shuffle. */
-export function revealDraw(info, { setTimeout, reducedMotion = false, random = Math.random, frames = 24, frameMs = 60 }) {
+export function revealDraw(info, { setTimeout, reducedMotion = false, random = Math.random, frames = 24, frameMs = 60, label = '' }) {
   const name = info.dj;
   const heading = info.el.querySelector('h2');
   const eyebrow = info.el.querySelector('.eyebrow');
   info.el.classList.add('is-drawn');
-  if (eyebrow) eyebrow.textContent = 'FRISCH GEZOGEN';
+  if (eyebrow) eyebrow.textContent = label;
   if (!heading || reducedMotion) return;
   for (let i = 0; i <= frames; i++) {
     setTimeout(() => { heading.textContent = i === frames ? name : shuffleFrame(name, i, frames, random); }, i * frameMs);
@@ -63,7 +63,7 @@ export function revealDraw(info, { setTimeout, reducedMotion = false, random = M
 
 export function startLiveBoard({ document, fetch, setInterval, setTimeout, now = () => performance.now(), parse, onDraw = () => {} }) {
   const clockEl = document.getElementById('live-clock');
-  const formatClock = clockFormatter(clockEl.dataset.tz);
+  const formatClock = clockFormatter(clockEl.dataset.tz, document.documentElement?.lang || 'de-DE');
   let board = document.getElementById('live-board');
   let clock = serverClock(Number(board.dataset.now), now());
   let refreshing = false;
@@ -122,6 +122,7 @@ if (typeof document !== 'undefined' && document.getElementById('live-board')) {
     onDraw: (info) => revealDraw(info, {
       setTimeout: window.setTimeout.bind(window),
       reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+      label: info.el.dataset.freshLabel,
     }),
   });
   startVisuals({

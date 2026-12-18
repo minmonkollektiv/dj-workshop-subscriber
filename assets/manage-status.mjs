@@ -7,9 +7,9 @@ export const POLL_MS = 30000;
 const FINAL = new Set(['played']);
 
 /** Notification text for a new status, or null if the change is not worth a notification. */
-export function drawMessage(status, time) {
-  if (status === 'next') return { title: 'Du wurdest gezogen!', body: `Du bist als Nächstes dran · ${time} Uhr. Sei rechtzeitig an den Decks.` };
-  if (status === 'playing') return { title: 'Du bist jetzt dran!', body: 'Dein Slot läuft. Ab an die Decks.' };
+export function drawMessage(status, time, copy = {}) {
+  if (status === 'next') return { title: copy.nextTitle, body: (copy.nextBody || '').replace('%s', time) };
+  if (status === 'playing') return { title: copy.playingTitle, body: copy.playingBody };
   return null;
 }
 
@@ -41,7 +41,7 @@ export function watchLotteryStatus({ document, fetch, parse, setTimeout, notify,
       root.replaceWith(next);
       root = next;
       root.classList.add('is-fresh');
-      const message = drawMessage(root.dataset.status, root.dataset.time);
+      const message = drawMessage(root.dataset.status, root.dataset.time, root.dataset);
       if (message) notify(message);
     } catch {
       // Offline or server busy: keep the last state and try again on the next round.
@@ -59,14 +59,14 @@ export function watchLotteryStatus({ document, fetch, parse, setTimeout, notify,
 }
 
 /** "Benachrichtigen" button: asks for permission on click; hidden where notifications are unavailable. */
-export function setupNotifyButton({ document, Notification, registerWorker }) {
+export function setupNotifyButton({ document, Notification, registerWorker, activeLabel = '' }) {
   const line = document.querySelector('[data-notify]');
   if (!line || !Notification || Notification.permission === 'denied') return false;
   const button = line.querySelector('[data-notify-button]');
   const hint = line.querySelector('[data-notify-hint]');
   const showActive = () => {
     button.disabled = true;
-    button.textContent = 'Benachrichtigung aktiv';
+    button.textContent = activeLabel;
     registerWorker();
   };
   line.hidden = false;
@@ -103,7 +103,8 @@ if (typeof window !== 'undefined' && document.querySelector('[data-lottery-watch
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') document.title = originalTitle;
   });
-  setupNotifyButton({ document, Notification: window.Notification, registerWorker });
+  const watch = document.querySelector('[data-lottery-watch]');
+  setupNotifyButton({ document, Notification: window.Notification, registerWorker, activeLabel: watch?.dataset.notifyActive });
   watchLotteryStatus({
     document,
     fetch: window.fetch.bind(window),

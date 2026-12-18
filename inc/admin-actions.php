@@ -52,7 +52,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
                 $newSlots=slotStarts($proposal);
                 $booked=$pdo->query('SELECT id,slot_start FROM bookings WHERE slot_start IS NOT NULL ORDER BY slot_start')->fetchAll();
                 $invalid=array_values(array_filter($booked,fn($b)=>!in_array($b['slot_start'],$newSlots,true)));
-                if($invalid){$_SESSION['schedule_plan']=$new;$pdo->commit();flash('warn','Der vorgeschlagene Zeitplan betrifft '.count($invalid).' Buchung(en). Weise sie im Pruefschritt einem neuen Slot zu oder sage sie dort ab.');redirectTo('admin.php?view=settings#schedule-review');}
+                if($invalid){$_SESSION['schedule_plan']=$new;$pdo->commit();flash('warn',tr('Der vorgeschlagene Zeitplan betrifft %s Buchung(en). Weise sie im Prüfschritt einem neuen Slot zu oder sage sie dort ab.',count($invalid)));redirectTo('admin.php?view=settings#schedule-review');}
                 $s=$pdo->prepare('UPDATE workshop SET title=?,claim=?,description=?,venue=?,venue_url=?,venue_site_url=?,workshop_date=?,start_time=?,slot_count=?,duration_minutes=?,break_minutes=?,booking_mode=?,updated_at=NOW() WHERE id=1');
                 $s->execute([$new['title'],$new['claim'],$new['description'],$new['venue'],$new['venue_url'],$new['venue_site_url'],$new['workshop_date'],$new['start_time'],$new['slot_count'],$new['duration_minutes'],$new['break_minutes'],$mode]);$pdo->commit();
                 unset($_SESSION['schedule_plan']);flash('ok','Workshop-Einstellungen gespeichert.');redirectTo('admin.php?view=settings#workshop');
@@ -71,7 +71,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
                 foreach($kept as $row)$insert->execute([$row['id'],$row['workshop_id'],$row['dj_name'],$row['dj_name_norm'],$row['slot_start'],$row['manage_hash'],$row['created_at']]);
                 $s=$pdo->prepare('UPDATE workshop SET title=?,claim=?,description=?,venue=?,venue_url=?,venue_site_url=?,workshop_date=?,start_time=?,slot_count=?,duration_minutes=?,break_minutes=?,updated_at=NOW() WHERE id=1');
                 $s->execute([$new['title'],$new['claim']??$old['claim'],$new['description'],$new['venue'],$new['venue_url'],$new['venue_site_url']??$old['venue_site_url'],$new['workshop_date'],$new['start_time'],$new['slot_count'],$new['duration_minutes'],$new['break_minutes']]);$pdo->commit();unset($_SESSION['schedule_plan']);
-                flash('ok','Zeitplan gespeichert; '.count($kept).' Buchung(en) behalten, '.$cancelled.' abgesagt.');redirectTo('admin.php?view=day#bookings');
+                flash('ok',tr('Zeitplan gespeichert; %s Buchung(en) behalten, %s abgesagt.',count($kept),$cancelled));redirectTo('admin.php?view=day#bookings');
             }
             if($action==='update_booking'){
                 $id=(int)($_POST['booking_id']??0);$name=trim((string)($_POST['dj_name']??''));$target=(string)($_POST['slot_start']??'');
@@ -94,7 +94,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
                 if(!validDjName($name))throw new RuntimeException('Bitte prüfe den DJ-Namen.');
                 try{$pdo->prepare('INSERT INTO bookings(workshop_id,dj_name,dj_name_norm,slot_start,manage_hash,created_at) VALUES(1,?,?,NULL,?,NOW())')->execute([$name,djNameNorm($name),tokenHash(randomToken())]);}
                 catch(PDOException $e){throw new RuntimeException('Dieser DJ-Name ist bereits auf der Liste.');}
-                flash('ok',$name.' ist im Lostopf.');redirectTo('admin.php?view=day#bookings');
+                flash('ok',tr('%s ist im Lostopf.',$name));redirectTo('admin.php?view=day#bookings');
             }
             if($action==='redraw_next'){
                 // "Nicht da": the next DJ leaves the list and a replacement is drawn straight away.
@@ -104,7 +104,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
                 $pdo->prepare('DELETE FROM bookings WHERE id=?')->execute([$b['id']]);
                 runLotteryDraw($ev,null,[$b['slot_start']]); // only this slot, not an empty running one
                 $s=$pdo->prepare('SELECT dj_name FROM bookings WHERE slot_start=?');$s->execute([$b['slot_start']]);$drawn=$s->fetchColumn();
-                flash('ok',$drawn!==false?$b['dj_name'].' ist raus. Neu gezogen: '.$drawn.'.':$b['dj_name'].' ist raus. Der Lostopf ist leer; der Slot wird gezogen, sobald sich jemand einträgt.');
+                flash('ok',$drawn!==false?tr('%s ist raus. Neu gezogen: %s.',$b['dj_name'],$drawn):tr('%s ist raus. Der Lostopf ist leer; der Slot wird gezogen, sobald sich jemand einträgt.',$b['dj_name']));
                 redirectTo('admin.php?view=day#bookings');
             }
             if($action==='reissue_token'){
@@ -112,7 +112,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
                 $id=(int)($_POST['booking_id']??0);$token=randomToken();
                 $s=$pdo->prepare('UPDATE bookings SET manage_hash=? WHERE id=?');$s->execute([tokenHash($token),$id]);
                 if($s->rowCount()!==1)throw new RuntimeException('Buchung nicht gefunden.');
-                flash('secret','Neuer Verwaltungscode (einmalig anzeigen und der Person direkt mitteilen): '.$token);redirectTo('admin.php?view=day#bookings');
+                flash('secret',tr('Neuer Verwaltungscode (einmalig anzeigen und der Person direkt mitteilen): %s',$token));redirectTo('admin.php?view=day#bookings');
             }
             if($action==='reset_bookings'){
                 if((string)($_POST['confirm_reset']??'')!=='RESET')throw new RuntimeException('Tippe RESET zur Bestätigung ein.');
@@ -139,7 +139,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             if($action==='save_timezone'){
                 $timezone=(string)($_POST['timezone']??'');
                 if(!validTimezone($timezone))throw new RuntimeException('Bitte eine gültige Zeitzone wählen.');
-                saveAppConfig(['timezone'=>$timezone]);flash('ok','Zeitzone gespeichert: '.$timezone);redirectTo('admin.php?view=settings#workshop');
+                saveAppConfig(['timezone'=>$timezone]);flash('ok',tr('Zeitzone gespeichert: %s',$timezone));redirectTo('admin.php?view=settings#workshop');
             }
             if($action==='save_live_visuals'){
                 $gain=(int)($_POST['mic_gain']??100);$style=(string)($_POST['style']??'');

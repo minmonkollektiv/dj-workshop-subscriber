@@ -13,9 +13,13 @@ $testDir = sys_get_temp_dir() . '/dj-workshop-tests-' . bin2hex(random_bytes(6))
 mkdir($testDir, 0700, true);
 copy(__DIR__ . '/../lib.php', $testDir . '/lib.php');
 copy(__DIR__ . '/../validation.php', $testDir . '/validation.php');
+copy(__DIR__ . '/../translations.php', $testDir . '/translations.php');
+mkdir($testDir . '/translations', 0700, true);
+copy(__DIR__ . '/../translations/de.php', $testDir . '/translations/de.php');
 file_put_contents($testDir . '/config.php', '<?php return ' . var_export([
     'app_key' => str_repeat('k', 32),
     'timezone' => 'Europe/Berlin',
+    'locale' => 'de',
     'base_url' => 'https://workshop.example.test/events/dj',
     // No database is reachable in tests: db() fails, which the draw wrapper test relies on.
     'db_host' => '127.0.0.1', 'db_name' => 'djws_test_unreachable', 'db_user' => 'nobody', 'db_pass' => '',
@@ -47,6 +51,9 @@ check(!validDjName('<script>'), 'markup in DJ name is rejected');
 check(tokenHash('secret-token') === hash('sha256', 'secret-token'), 'management token is hashed with SHA-256');
 check(manageUrl('abc_DEF-123') === 'https://workshop.example.test/events/dj/manage.php#manage=abc_DEF-123', 'management URL points to the dedicated view and keeps token in the fragment');
 check(displayDate('2027-01-03') === '03. Januar 2027', 'date uses the configured German display format');
+check(tr('Zeitzone gespeichert: %s', 'Europe/Berlin') === 'Zeitzone gespeichert: Europe/Berlin', 'catalog phrases interpolate dynamic values');
+check(th('Fortfahren?') === 'Fortfahren?', 'HTML catalog lookup returns the current German copy');
+check(th('<script>') === '&lt;script&gt;', 'translated output stays escaped in HTML contexts');
 check(adminStatsStartDate(new DateTimeImmutable('2026-12-10 12:00', new DateTimeZone('Europe/Berlin'))) === '2026-11-11', 'admin statistics keep exactly the current day and 29 preceding calendar days');
 check(validHttpUrl('https://maps.example.test/place'), 'HTTP(S) venue URL is accepted');
 check(!validHttpUrl('javascript:alert(1)'), 'non-HTTP venue URL is rejected');
